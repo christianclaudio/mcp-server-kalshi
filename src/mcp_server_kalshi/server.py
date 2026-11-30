@@ -1838,7 +1838,7 @@ async def handle_get_account_endpoint_costs(request: dict[str, Any]) -> Any:
         "(GET /portfolio/orders/queue_positions). Pass market_tickers or "
         "event_ticker. The spec lists both as optional "
         "(https://docs.kalshi.com/openapi.yaml), but the production API "
-        "returned 400 when neither was set."
+        "returns 400 when neither is set, so one is required."
     ),
     input_schema=GetOrderQueuePositionsRequest,
     read_only=True,

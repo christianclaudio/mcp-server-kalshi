@@ -24,6 +24,20 @@ uv run pytest -v
 uv run pytest --cov=src/mcp_server_kalshi --cov-report=term-missing --cov-fail-under=100
 ```
 
+### Live Tests (`live` marker)
+
+`tests/test_live.py` is marked `live` and calls the real Kalshi API; the default run deselects it (`-m 'not live'`). The public sweep needs no keys: with `KALSHI_API_KEY_ID` and a private key set it checks real authenticated payloads, and without them it checks the auth error. Items marked `live(authenticated=True)` skip when the key id or private key is missing.
+
+Read-only production run:
+
+```bash
+KALSHI_ENV=prod KALSHI_READONLY=1 FASTMCP_CHECK_FOR_UPDATES=off uv run pytest tests/test_live.py -m live -p no:cacheprovider -v
+```
+
+- `-m` must be exactly `live`. `tests/conftest.py` treats any other marker expression (for example `-m "live and not slow"`) as an offline run and clears every `KALSHI_*` variable, `KALSHI_READONLY` included, before the server loads.
+- The live test fails before its first call if it targets production without `KALSHI_READONLY=1`. Write tools are not listed in read-only mode, so no order is placed or changed.
+- `get_order_queue_positions` with no filter must return a validation error; the read with `market_tickers` must succeed.
+
 ---
 
 ## 📁 Test Suite Structure
@@ -32,7 +46,7 @@ uv run pytest --cov=src/mcp_server_kalshi --cov-report=term-missing --cov-fail-u
 | :--- | :--- |
 | [`tests/test_auth.py`](tests/test_auth.py) | RSA key loading, PSS SHA-256 header generation, signature verification. |
 | [`tests/test_base_client.py`](tests/test_base_client.py) | HTTP lifecycle, header injection, async context managers, error trapping. |
-| [`tests/test_client_endpoints.py`](tests/test_client_endpoints.py) | Wire tests for all 32 Kalshi API client methods against mock transports. |
+| [`tests/test_client_endpoints.py`](tests/test_client_endpoints.py) | Wire tests for Kalshi API client methods (paths, query params, auth headers) against mock transports. |
 | [`tests/test_config.py`](tests/test_config.py) | Environment detection (`demo` vs `prod`), base URL derivation, caching. |
 | [`tests/test_errors.py`](tests/test_errors.py) | Credential scrubbing (`redact_secrets`) for RSA keys and tokens, and `KalshiAPIError`. |
 | [`tests/test_redaction_house.py`](tests/test_redaction_house.py) | Template v1.6.0 house redaction rules (whole-value masking), ported with the template's tests. |
@@ -49,7 +63,7 @@ uv run pytest --cov=src/mcp_server_kalshi --cov-report=term-missing --cov-fail-u
 ## 🛡️ Verification Scripts
 
 ```bash
-# Verify all 36 MCP tool contracts and MCP 2.0 annotations
+# Verify all 101 MCP tool contracts and MCP 2.0 annotations
 uv run python scripts/check_tool_contract.py
 
 # Verify parity against live Kalshi OpenAPI documentation

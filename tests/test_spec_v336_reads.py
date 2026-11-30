@@ -171,7 +171,7 @@ async def test_v336_read_paths_on_the_wire(wire) -> None:
         ("get_account_endpoint_costs", {}, "/trade-api/v2/account/endpoint_costs"),
         (
             "get_order_queue_positions",
-            {},
+            {"market_tickers": "T1"},
             "/trade-api/v2/portfolio/orders/queue_positions",
         ),
         (

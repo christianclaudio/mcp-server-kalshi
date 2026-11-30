@@ -123,6 +123,11 @@ def test_require_sample_market_skips_when_none_usable() -> None:
 @pytest.mark.asyncio
 async def test_all_discovered_kalshi_tools_live() -> None:
     """Dynamically discover and exercise 100% of registered Kalshi tools against sandbox or safety gates."""
+    settings = get_settings()
+    if settings.is_production and not settings.KALSHI_READONLY:
+        pytest.fail(
+            "A production live run needs KALSHI_READONLY=1. Refusing before any call."
+        )
     tools = ToolRegistry.get_tools()
     assert len(tools) > 0, "No tools registered in ToolRegistry"
 
@@ -275,6 +280,11 @@ async def test_all_discovered_kalshi_tools_live() -> None:
             "period_interval": 60,
         },
     }
+
+    # Neither filter is refused locally (production answers 400). The read with
+    # market_tickers runs in the loop below.
+    empty = await handle_call_tool("get_order_queue_positions", {})
+    assert "Provide market_tickers or event_ticker." in empty[0].text
 
     results: list[dict[str, Any]] = []
     has_credentials = get_settings().has_credentials

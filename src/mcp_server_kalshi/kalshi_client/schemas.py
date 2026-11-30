@@ -878,6 +878,18 @@ class GetOrderQueuePositionsRequest(MCPSchemaBaseModel):
     )
     subaccount: int | None = Field(default=None, ge=0, description=_SUBACCOUNT_PRIMARY)
 
+    @model_validator(mode="after")
+    def _requires_a_filter(self) -> "GetOrderQueuePositionsRequest":
+        # The spec lists both filters as optional
+        # (https://docs.kalshi.com/openapi.yaml), but the production API returns
+        # 400 when neither is set, so refuse that here.
+        if (
+            not (self.market_tickers or "").strip()
+            and not (self.event_ticker or "").strip()
+        ):
+            raise ValueError("Provide market_tickers or event_ticker.")
+        return self
+
 
 class GetOrderQueuePositionRequest(MCPSchemaBaseModel):
     """GET /portfolio/orders/{order_id}/queue_position."""

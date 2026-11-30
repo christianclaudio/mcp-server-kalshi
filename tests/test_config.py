@@ -99,3 +99,36 @@ def test_ws_base_url_and_readonly():
 
 def test_get_settings_is_cached():
     assert get_settings() is get_settings()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, "demo"),
+        ("", "demo"),
+        ("  ", "demo"),
+        ("PROD", "prod"),
+        (" prod ", "prod"),
+    ],
+)
+def test_kalshi_env_is_trimmed_and_lowercased_with_blank_as_demo(
+    monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: str
+) -> None:
+    if raw is None:
+        monkeypatch.delenv("KALSHI_ENV", raising=False)
+    else:
+        monkeypatch.setenv("KALSHI_ENV", raw)
+    assert _settings().KALSHI_ENV == expected
+
+
+@pytest.mark.parametrize("raw", ["staging", "production", 1])
+def test_kalshi_env_refuses_anything_but_demo_or_prod(
+    monkeypatch: pytest.MonkeyPatch, raw: object
+) -> None:
+    if isinstance(raw, str):
+        monkeypatch.setenv("KALSHI_ENV", raw)
+        kwargs: dict[str, object] = {}
+    else:
+        kwargs = {"KALSHI_ENV": raw}
+    with pytest.raises(ValidationError, match="KALSHI_ENV must be demo or prod"):
+        _settings(**kwargs)
