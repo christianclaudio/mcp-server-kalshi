@@ -313,8 +313,13 @@ async def test_all_discovered_kalshi_tools_live() -> None:
             elif name in auth_required_tools:
                 if has_credentials:
                     # The FCM-only endpoint returns 403 to regular member accounts.
+                    # The filtered queue-positions read must succeed: a 400 there
+                    # means the market_tickers filter was not accepted.
+                    failed = text.startswith(f"Error in {name}:")
+                    if name == "get_order_queue_positions":
+                        assert not failed, text
                     assert (
-                        not text.startswith(f"Error in {name}:")
+                        not failed
                         or "400" in text
                         or "404" in text
                         or (name in FCM_ONLY_TOOLS and "403" in text)
