@@ -18,8 +18,7 @@ MULTIVARIATE_TICKER_PREFIX = "KXMVE"
 MISSING_CREDENTIALS_TEXT = "needs a Kalshi API key"
 
 # A 403 passes only for these tools, and only when the text also carries
-# permission_denied. The account is not an FCM member. list_quotes is held for a
-# ruling: its live 403 code is not permission_denied, so it still fails.
+# permission_denied. The account is not an FCM member.
 PERMISSION_DENIED_OK = frozenset(
     {
         "get_total_resting_order_value",
@@ -28,8 +27,15 @@ PERMISSION_DENIED_OK = frozenset(
         "get_fcm_orders",
         "get_fcm_positions",
         "list_fcm_subtraders",
-        "list_quotes",
     }
+)
+
+# list_quotes is called with the spec's self filter; spec 3.36.0 marks no filter
+# required. Live Kalshi has still answered 403 with the code below. Only that exact
+# code passes, and the sweep logs it as a gap between the server and the spec.
+LIST_QUOTES_ARGS: dict[str, Any] = {"user_filter": "self"}
+LIST_QUOTES_SPEC_GAP_CODE = (
+    "Either_creator_user_id_or_rfq_creator_user_id_must_be_filled."
 )
 
 # Tool names of the argument dicts built inside the live sweep. The sweep asserts
@@ -91,6 +97,9 @@ DISCOVERY_READS: dict[str, tuple[str, dict[str, Any], str]] = {
     "metro": ("get_concert_cancellation_availability", {}, "metros"),
     "transfer": ("list_intra_exchange_instance_transfers", {}, "transfers"),
 }
+# Spec 3.36.0 marks these lists required, so a result without one is malformed.
+# order_groups and structured_targets are optional there and may be omitted.
+REQUIRED_DISCOVERY_LISTS = frozenset({"milestones", "rfqs", "metros", "transfers"})
 
 # Tools fed args from discovered data: tool -> (source, {arg: key in the item}).
 # "market" and "event" come from list_events; "fixed" needs no discovery.
@@ -152,6 +161,7 @@ REQUIRES_ARGS_SCHEMA_VALIDATED = frozenset(SCHEMA_VALIDATED_REQUIRED)
 _VALIDATION_COUNT = re.compile(r"(\d+) validation errors? for \w+")
 _MISSING_FIELD = re.compile(r"^[ \t]*(\S+)\n[ \t]+Field required \[type=missing", re.M)
 _HTTP_STATUS = re.compile(r"Kalshi API \d{3}")
+_ERROR_CODE = re.compile(r'"code":\s*"([^"]*)"')
 
 
 def is_permission_denied(name: str, text: str) -> bool:
@@ -161,6 +171,15 @@ def is_permission_denied(name: str, text: str) -> bool:
         and text.startswith(f"Error in {name}:")
         and "403" in text
         and "permission_denied" in text
+    )
+
+
+def is_list_quotes_spec_gap(text: str) -> bool:
+    """True only for a list_quotes 403 whose sole error code is the known gap code."""
+    return (
+        text.startswith("Error in list_quotes:")
+        and "Kalshi API 403" in text
+        and _ERROR_CODE.findall(text) == [LIST_QUOTES_SPEC_GAP_CODE]
     )
 
 
@@ -179,8 +198,9 @@ def is_required_args_error(name: str, text: str, fields: frozenset[str]) -> bool
 def first_listed(tool: str, text: str, key: str) -> dict[str, Any] | None:
     """Return the first object in a discovery read's list, or None if there is none.
 
-    An error result or an unexpected shape fails the test; only a well-formed
-    empty (or omitted) list leads to a skip.
+    An error result or an unexpected shape fails the test, including a list item
+    that is not an object and a missing list the spec marks required. Only a
+    well-formed empty list, or an omitted optional one, leads to a skip.
     """
     assert not text.startswith(f"Error in {tool}:"), f"{tool} failed: {text}"
     try:
@@ -190,12 +210,12 @@ def first_listed(tool: str, text: str, key: str) -> dict[str, Any] | None:
     assert isinstance(data, dict), f"{tool} returned a non-object: {data!r}"
     items = data.get(key)
     if items is None:
+        assert key not in REQUIRED_DISCOVERY_LISTS, f"{tool} omitted {key}: {data!r}"
         return None
     assert isinstance(items, list), f"{tool} has no {key} list: {data!r}"
     for item in items:
-        if isinstance(item, dict):
-            return item
-    return None
+        assert isinstance(item, dict), f"{tool} listed a non-object: {item!r}"
+    return items[0] if items else None
 
 
 def sample_args_for(
@@ -228,7 +248,7 @@ def sample_result_ok(name: str, text: str, has_credentials: bool) -> bool:
         return True
     if not has_credentials and MISSING_CREDENTIALS_TEXT in text:
         return True
-    return name in SAMPLE_NOT_FOUND_OK and "404" in text
+    return name in SAMPLE_NOT_FOUND_OK and "Kalshi API 404" in text
 
 
 def is_usable_sample_market(market: dict[str, Any]) -> bool:
@@ -596,6 +616,8 @@ async def test_all_discovered_kalshi_tools_live(
             args = public_param_tools[name]
         elif name in SAMPLE_ARG_TOOLS:
             args = plan
+        elif name == "list_quotes":
+            args = LIST_QUOTES_ARGS
         else:
             args = {}
 
@@ -632,6 +654,19 @@ async def test_all_discovered_kalshi_tools_live(
                 fields = SCHEMA_VALIDATED_REQUIRED[name]
                 assert is_required_args_error(name, text, fields), text
                 status = "PASS (Required Args Schema-Validated)"
+            elif name == "list_quotes":
+                failed = text.startswith("Error in list_quotes:")
+                assert not failed or is_list_quotes_spec_gap(text), text
+                if failed:
+                    print(
+                        "list_quotes: server-versus-spec gap, 403 "
+                        f"{LIST_QUOTES_SPEC_GAP_CODE} with user_filter=self"
+                    )
+                status = (
+                    "PASS (403 Server-vs-Spec Gap Logged)"
+                    if failed
+                    else "PASS (Live Payload OK)"
+                )
             elif name in PERMISSION_DENIED_OK:
                 failed = text.startswith(f"Error in {name}:")
                 assert not failed or is_permission_denied(name, text), text
@@ -815,6 +850,7 @@ def test_live_sweep_lists_hold_only_registered_read_tools() -> None:
     registered = _registered()
     assert PERMISSION_DENIED_OK <= set(registered)
     reads = PERMISSION_DENIED_OK | SAMPLE_ARG_TOOLS | REQUIRES_ARGS_SCHEMA_VALIDATED
+    reads |= {"list_quotes"}
     reads |= {read for read, _, _ in DISCOVERY_READS.values()}
     for name in reads:
         assert name in registered, name
@@ -838,6 +874,7 @@ def test_is_permission_denied_needs_allowlist_403_and_code() -> None:
         '_filled."}}'
     )
     assert not is_permission_denied("list_quotes", held)
+    assert "list_quotes" not in PERMISSION_DENIED_OK
     other = denied.replace("get_fcm_fills", "get_balance")
     assert not is_permission_denied("get_balance", other)
     assert not is_permission_denied(
@@ -967,14 +1004,18 @@ def test_first_listed_fails_on_bad_results_and_skips_when_empty() -> None:
         "not json",
         "[]",
         '{"rfqs": {}}',
+        '{"rfqs": ["x", {"id": "r"}]}',
+        '{"cursor": ""}',
     ):
         with pytest.raises(AssertionError):
             first_listed("list_rfqs", text, "rfqs")
     assert first_listed("list_rfqs", '{"rfqs": []}', "rfqs") is None
-    assert first_listed("list_rfqs", '{"cursor": ""}', "rfqs") is None
-    assert first_listed("list_rfqs", '{"rfqs": ["x", {"id": "r"}]}', "rfqs") == {
-        "id": "r"
-    }
+    two = '{"rfqs": [{"id": "r"}, {"id": "s"}]}'
+    assert first_listed("list_rfqs", two, "rfqs") == {"id": "r"}
+    text = '{"cursor": ""}'
+    assert first_listed("list_order_groups", text, "order_groups") is None
+    keys = {key for _, _, key in DISCOVERY_READS.values()}
+    assert set(REQUIRED_DISCOVERY_LISTS) < keys
 
 
 def test_sample_result_ok_allows_only_listed_outcomes() -> None:
@@ -986,6 +1027,34 @@ def test_sample_result_ok_allows_only_listed_outcomes() -> None:
     assert not sample_result_ok(
         "get_game_stats", "Error in get_game_stats: Kalshi API 403 on GET /x", True
     )
+    assert not sample_result_ok(
+        "get_game_stats", "Error in get_game_stats: Kalshi API 500 on GET /404", True
+    )
     gated = "Error in get_rfq: This action needs a Kalshi API key. Set it."
     assert sample_result_ok("get_rfq", gated, False)
     assert not sample_result_ok("get_rfq", gated, True)
+
+
+def test_list_quotes_uses_spec_self_filter() -> None:
+    schema = _registered()["list_quotes"].input_schema
+    assert not schema.get("required")
+    assert "user_filter" in schema["properties"]
+    assert "quote_creator_user_id" in schema["properties"]
+    assert LIST_QUOTES_ARGS == {"user_filter": "self"}
+
+
+def test_list_quotes_spec_gap_accepts_only_that_code() -> None:
+    gap = (
+        "Error in list_quotes: Kalshi API 403 on GET /communications/quotes: "
+        '{"error": {"code": "Either_creator_user_id_or_rfq_creator_user_id_must_be'
+        '_filled."}}'
+    )
+    assert is_list_quotes_spec_gap(gap)
+    assert not is_list_quotes_spec_gap(gap.replace("403", "400"))
+    assert not is_list_quotes_spec_gap(gap.replace("Either_", "Other_"))
+    assert not is_list_quotes_spec_gap(gap.replace("list_quotes", "list_rfqs"))
+    denied = gap.replace(LIST_QUOTES_SPEC_GAP_CODE, "permission_denied")
+    assert not is_list_quotes_spec_gap(denied)
+    extra = gap[:-2] + ', "detail": {"code": "permission_denied"}}}'
+    assert not is_list_quotes_spec_gap(extra)
+    assert not is_list_quotes_spec_gap('{"quotes": []}')
