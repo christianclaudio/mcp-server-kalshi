@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from typing import Any
@@ -10,11 +11,224 @@ from typing import Any
 import pytest
 
 from mcp_server_kalshi.config import get_settings
-from mcp_server_kalshi.server import ToolRegistry, handle_call_tool
+from mcp_server_kalshi.server import ToolRegistry, handle_call_tool, kalshi_client
 
-FCM_ONLY_TOOLS = frozenset({"get_total_resting_order_value"})
 ACTIVE_MARKET_STATUSES = frozenset({"open", "active"})
 MULTIVARIATE_TICKER_PREFIX = "KXMVE"
+MISSING_CREDENTIALS_TEXT = "needs a Kalshi API key"
+
+# A 403 passes only for these tools, and only when the text also carries
+# permission_denied. The account is not an FCM member. list_quotes is held for a
+# ruling: its live 403 code is not permission_denied, so it still fails.
+PERMISSION_DENIED_OK = frozenset(
+    {
+        "get_total_resting_order_value",
+        "get_fcm_event_contract_daily_cap",
+        "get_fcm_fills",
+        "get_fcm_orders",
+        "get_fcm_positions",
+        "list_fcm_subtraders",
+        "list_quotes",
+    }
+)
+
+# Tool names of the argument dicts built inside the live sweep. The sweep asserts
+# its dicts match these, so the offline drift test below sees the same names.
+SIMULATION_PREVIEW_TOOLS = frozenset(
+    {
+        "create_order",
+        "amend_order",
+        "batch_create_orders",
+        "decrease_order",
+        "cancel_order",
+        "batch_cancel_orders",
+        "cancel_order_group",
+    }
+)
+AUTH_REQUIRED_TOOLS = frozenset(
+    {
+        "get_balance",
+        "get_total_resting_order_value",
+        "get_positions",
+        "get_fills",
+        "get_settlements",
+        "list_orders",
+        "get_order",
+        "get_order_queue_position",
+        "list_order_groups",
+        "get_order_queue_positions",
+        "get_rfq_batch",
+        "get_rfq_batch_best_quotes",
+        "get_rfq_batch_quotes",
+    }
+)
+PUBLIC_PARAM_TOOLS = frozenset(
+    {
+        "get_market",
+        "get_event",
+        "get_series",
+        "get_market_orderbook",
+        "get_market_candlesticks",
+        "get_market_trades",
+        "get_market_rules",
+        "fetch_rules_pdf",
+        "get_milestone",
+        "get_event_live_data",
+        "get_live_data_batch",
+        "get_multivariate_collection",
+        "get_historical_market",
+        "get_historical_market_candlesticks",
+        "batch_get_market_candlesticks",
+    }
+)
+
+# Reads that find real sample data: source -> (tool, args, list key in the result).
+DISCOVERY_READS: dict[str, tuple[str, dict[str, Any], str]] = {
+    "milestone": ("get_milestones", {"limit": 1}, "milestones"),
+    "order_group": ("list_order_groups", {}, "order_groups"),
+    "rfq": ("list_rfqs", {}, "rfqs"),
+    "structured_target": ("list_structured_targets", {}, "structured_targets"),
+    "metro": ("get_concert_cancellation_availability", {}, "metros"),
+    "transfer": ("list_intra_exchange_instance_transfers", {}, "transfers"),
+}
+
+# Tools fed args from discovered data: tool -> (source, {arg: key in the item}).
+# "market" and "event" come from list_events; "fixed" needs no discovery.
+SAMPLE_ARG_SOURCES: dict[str, tuple[str, dict[str, str]]] = {
+    "get_event_contract_exit_triggers": ("market", {"ticker": "ticker"}),
+    "get_market_orderbooks": ("market", {"tickers": "ticker"}),
+    "get_event_metadata": ("event", {"event_ticker": "event_ticker"}),
+    "get_event_candlesticks": (
+        "event",
+        {"series_ticker": "series_ticker", "ticker": "event_ticker"},
+    ),
+    "get_event_forecast_percentile_history": (
+        "event",
+        {"series_ticker": "series_ticker", "ticker": "event_ticker"},
+    ),
+    "get_live_data_by_milestone": ("milestone", {"milestone_id": "id"}),
+    "get_game_stats": ("milestone", {"milestone_id": "id"}),
+    "get_live_data": ("milestone", {"type": "type", "milestone_id": "id"}),
+    "get_order_group": ("order_group", {"order_group_id": "id"}),
+    "get_rfq": ("rfq", {"rfq_id": "id"}),
+    "get_structured_target": ("structured_target", {"structured_target_id": "id"}),
+    "list_concerts": ("metro", {"metro_id": "id"}),
+    "get_intra_exchange_instance_transfer": (
+        "transfer",
+        {"transfer_id": "transfer_id"},
+    ),
+    "search_concerts": ("fixed", {}),
+}
+SAMPLE_ARG_TOOLS = frozenset(SAMPLE_ARG_SOURCES)
+SAMPLE_ARG_EXTRAS: dict[str, dict[str, Any]] = {
+    "get_event_candlesticks": {"period_interval": 60},
+    "get_event_forecast_percentile_history": {
+        "percentiles": [5000],
+        "period_interval": 60,
+    },
+    "search_concerts": {"q": "live"},
+}
+# These take the sweep's one-hour candle window as start_ts and end_ts.
+WINDOWED_SAMPLE_TOOLS = frozenset(
+    {"get_event_candlesticks", "get_event_forecast_percentile_history"}
+)
+# 404 means Kalshi has no live data for that milestone, as for get_event_live_data.
+SAMPLE_NOT_FOUND_OK = frozenset(
+    {"get_live_data_by_milestone", "get_game_stats", "get_live_data"}
+)
+
+# Tools the sweep cannot feed real args: no discovery read returns their ids.
+# Each is called with {} and must fail local validation naming exactly these
+# fields, without sending a request.
+SCHEMA_VALIDATED_REQUIRED: dict[str, frozenset[str]] = {
+    "get_rfq_quote": frozenset({"rfq_id", "quote_id"}),
+    "get_quote": frozenset({"quote_id"}),
+    "get_weather_index": frozenset({"city"}),
+    "get_weather_index_calibrations": frozenset({"city"}),
+    "get_fcm_subtrader_blocked_categories": frozenset({"subtrader_id"}),
+}
+REQUIRES_ARGS_SCHEMA_VALIDATED = frozenset(SCHEMA_VALIDATED_REQUIRED)
+
+_VALIDATION_COUNT = re.compile(r"(\d+) validation errors? for \w+")
+_MISSING_FIELD = re.compile(r"^[ \t]*(\S+)\n[ \t]+Field required \[type=missing", re.M)
+_HTTP_STATUS = re.compile(r"Kalshi API \d{3}")
+
+
+def is_permission_denied(name: str, text: str) -> bool:
+    """True only for an allowlisted tool whose error is a 403 permission_denied."""
+    return (
+        name in PERMISSION_DENIED_OK
+        and text.startswith(f"Error in {name}:")
+        and "403" in text
+        and "permission_denied" in text
+    )
+
+
+def is_required_args_error(name: str, text: str, fields: frozenset[str]) -> bool:
+    """True when text is the local validation error naming exactly ``fields``."""
+    if not text.startswith(f"Error in {name}:") or _HTTP_STATUS.search(text):
+        return False
+    if "Field required" not in text:
+        return False
+    count = _VALIDATION_COUNT.search(text)
+    if count is None or int(count.group(1)) != len(fields):
+        return False
+    return frozenset(_MISSING_FIELD.findall(text)) == fields
+
+
+def first_listed(tool: str, text: str, key: str) -> dict[str, Any] | None:
+    """Return the first object in a discovery read's list, or None if there is none.
+
+    An error result or an unexpected shape fails the test; only a well-formed
+    empty (or omitted) list leads to a skip.
+    """
+    assert not text.startswith(f"Error in {tool}:"), f"{tool} failed: {text}"
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise AssertionError(f"{tool} returned non-JSON: {text!r}") from exc
+    assert isinstance(data, dict), f"{tool} returned a non-object: {data!r}"
+    items = data.get(key)
+    if items is None:
+        return None
+    assert isinstance(items, list), f"{tool} has no {key} list: {data!r}"
+    for item in items:
+        if isinstance(item, dict):
+            return item
+    return None
+
+
+def sample_args_for(
+    tool: str,
+    found: dict[str, dict[str, Any] | None],
+    window: tuple[int, int],
+) -> dict[str, Any] | str:
+    """Build a sample-arg tool's args from discovered data, or return a skip reason."""
+    source, fields = SAMPLE_ARG_SOURCES[tool]
+    item = {} if source == "fixed" else found.get(source)
+    if item is None:
+        return f"no usable {source} discovered"
+    args: dict[str, Any] = {}
+    for arg, key in fields.items():
+        value = item.get(key)
+        if not isinstance(value, str) or not value:
+            return f"discovered {source} has no {key}"
+        args[arg] = value
+    if tool == "get_market_orderbooks":
+        args["tickers"] = [args["tickers"]]
+    if tool in WINDOWED_SAMPLE_TOOLS:
+        args["start_ts"], args["end_ts"] = window
+    args.update(SAMPLE_ARG_EXTRAS.get(tool, {}))
+    return args
+
+
+def sample_result_ok(name: str, text: str, has_credentials: bool) -> bool:
+    """Judge a sample-arg tool's result. Only the listed outcomes pass."""
+    if not text.startswith(f"Error in {name}:"):
+        return True
+    if not has_credentials and MISSING_CREDENTIALS_TEXT in text:
+        return True
+    return name in SAMPLE_NOT_FOUND_OK and "404" in text
 
 
 def is_usable_sample_market(market: dict[str, Any]) -> bool:
@@ -81,11 +295,35 @@ def extract_event_markets(text: str) -> list[dict[str, Any]]:
     return markets
 
 
-async def discover_sample_market() -> dict[str, Any]:
-    """Find a live sample market. Lookup failures fail; an empty result skips."""
+def extract_event_series(text: str) -> dict[str, str]:
+    """Map each event_ticker in a list_events result to its series_ticker.
+
+    Call it only after extract_event_markets accepted the same text.
+    """
+    series: dict[str, str] = {}
+    for event in json.loads(text)["events"]:
+        event_ticker = event.get("event_ticker")
+        series_ticker = event.get("series_ticker")
+        if isinstance(event_ticker, str) and isinstance(series_ticker, str):
+            if event_ticker and series_ticker:
+                series[event_ticker] = series_ticker
+    return series
+
+
+async def discover_sample_market() -> tuple[dict[str, Any], str | None]:
+    """Find a live sample market and its event's series_ticker.
+
+    Lookup failures fail; an empty result skips. The series is None when the
+    market's event does not carry one.
+    """
     content = await handle_call_tool("list_events", LIST_EVENTS_ARGS)
     assert content, "list_events returned no content"
-    return require_sample_market(extract_event_markets(content[0].text))
+    text = content[0].text
+    market = require_sample_market(extract_event_markets(text))
+    event_ticker = market.get("event_ticker")
+    if not isinstance(event_ticker, str):
+        return market, None
+    return market, extract_event_series(text).get(event_ticker)
 
 
 def test_pick_sample_market_skips_multivariate_and_closed() -> None:
@@ -121,7 +359,9 @@ def test_require_sample_market_skips_when_none_usable() -> None:
 
 @pytest.mark.live
 @pytest.mark.asyncio
-async def test_all_discovered_kalshi_tools_live() -> None:
+async def test_all_discovered_kalshi_tools_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Dynamically discover and exercise 100% of registered Kalshi tools against sandbox or safety gates."""
     settings = get_settings()
     if settings.is_production and not settings.KALSHI_READONLY:
@@ -130,6 +370,18 @@ async def test_all_discovered_kalshi_tools_live() -> None:
         )
     tools = ToolRegistry.get_tools()
     assert len(tools) > 0, "No tools registered in ToolRegistry"
+    has_credentials = settings.has_credentials
+
+    # Count every request the client sends, so a schema-validated call can prove
+    # it never reached Kalshi.
+    sent_requests = [0]
+    original_request = kalshi_client._request
+
+    async def counting_request(*args: Any, **kwargs: Any) -> Any:
+        sent_requests[0] += 1
+        return await original_request(*args, **kwargs)
+
+    monkeypatch.setattr(kalshi_client, "_request", counting_request)
 
     # Discover live sample entities for parameterized tools
     sample_ticker = "KXTEST"
@@ -140,7 +392,7 @@ async def test_all_discovered_kalshi_tools_live() -> None:
 
     # The first page of list_markets is mostly multivariate (KXMVE...) markets,
     # which can 404 on per-market endpoints, so walk open events instead.
-    market = await discover_sample_market()
+    market, event_series = await discover_sample_market()
     sample_ticker = market["ticker"]
     sample_event = market.get("event_ticker") or sample_event
 
@@ -155,18 +407,39 @@ async def test_all_discovered_kalshi_tools_live() -> None:
     except Exception:
         pass
 
-    try:
-        ms_res = await handle_call_tool("get_milestones", {"limit": 1})
-        ms_data = json.loads(ms_res[0].text)
-        milestones = ms_data.get("milestones", [])
-        if milestones and milestones[0].get("id"):
-            sample_milestone = milestones[0]["id"]
-    except Exception:
-        pass
+    # Discovery for the sample-arg tools. A failed read fails the tools that
+    # depend on it; an empty one skips them. No id is invented.
+    found: dict[str, dict[str, Any] | None] = {
+        "market": market,
+        "event": {
+            "event_ticker": market.get("event_ticker"),
+            "series_ticker": event_series,
+        },
+    }
+    discovery_errors: dict[str, str] = {}
+    for source, (read, read_args, key) in DISCOVERY_READS.items():
+        d_res = await handle_call_tool(read, read_args)
+        d_text = d_res[0].text if d_res else ""
+        if not has_credentials and MISSING_CREDENTIALS_TEXT in d_text:
+            found[source] = None
+            continue
+        try:
+            found[source] = first_listed(read, d_text, key)
+        except AssertionError as exc:
+            discovery_errors[source] = str(exc)
+
+    # The existing milestone tools keep their placeholder when none is found.
+    milestone = found.get("milestone")
+    if milestone and isinstance(milestone.get("id"), str) and milestone["id"]:
+        sample_milestone = milestone["id"]
 
     # One hour of 60-minute candles. Both candlestick schemas require this window.
     candle_end = int(time.time())
     candle_start = candle_end - 3600
+    sample_plans = {
+        name: sample_args_for(name, found, (candle_start, candle_end))
+        for name in SAMPLE_ARG_TOOLS
+    }
 
     try:
         c_res = await handle_call_tool("list_multivariate_collections", {"limit": 1})
@@ -281,17 +554,39 @@ async def test_all_discovered_kalshi_tools_live() -> None:
         },
     }
 
+    assert frozenset(simulation_preview_tools) == SIMULATION_PREVIEW_TOOLS
+    assert frozenset(auth_required_tools) == AUTH_REQUIRED_TOOLS
+    assert frozenset(public_param_tools) == PUBLIC_PARAM_TOOLS
+
     # Neither filter is refused locally (production answers 400). The read with
     # market_tickers runs in the loop below.
     empty = await handle_call_tool("get_order_queue_positions", {})
     assert "Provide market_tickers or event_ticker." in empty[0].text
 
     results: list[dict[str, Any]] = []
-    has_credentials = get_settings().has_credentials
 
     for tool in tools:
         t0 = time.perf_counter()
         name = tool.name
+
+        if name in SAMPLE_ARG_TOOLS:
+            source = SAMPLE_ARG_SOURCES[name][0]
+            plan = sample_plans[name]
+            if source in discovery_errors:
+                results.append(
+                    {
+                        "tool": name,
+                        "status": "FAIL",
+                        "latency_ms": 0.0,
+                        "error": f"discovery failed: {discovery_errors[source]}",
+                    }
+                )
+                continue
+            if isinstance(plan, str):
+                results.append(
+                    {"tool": name, "status": f"SKIP ({plan})", "latency_ms": 0.0}
+                )
+                continue
 
         if name in simulation_preview_tools:
             args = simulation_preview_tools[name]
@@ -299,12 +594,16 @@ async def test_all_discovered_kalshi_tools_live() -> None:
             args = auth_required_tools[name]
         elif name in public_param_tools:
             args = public_param_tools[name]
+        elif name in SAMPLE_ARG_TOOLS:
+            args = plan
         else:
             args = {}
 
         try:
+            sent_before = sent_requests[0]
             content = await handle_call_tool(name, args)
             dur = (time.perf_counter() - t0) * 1000
+            sent = sent_requests[0] - sent_before
             text = content[0].text if content else ""
 
             if name in simulation_preview_tools:
@@ -322,12 +621,28 @@ async def test_all_discovered_kalshi_tools_live() -> None:
                         not failed
                         or "400" in text
                         or "404" in text
-                        or (name in FCM_ONLY_TOOLS and "403" in text)
+                        or is_permission_denied(name, text)
                     )
                     status = "PASS (Authenticated Payload Verified)"
                 else:
                     assert "needs a Kalshi API key" in text
                     status = "PASS (Auth Safety Gate Enforced)"
+            elif name in REQUIRES_ARGS_SCHEMA_VALIDATED:
+                assert sent == 0, f"{name} sent {sent} request(s): {text}"
+                fields = SCHEMA_VALIDATED_REQUIRED[name]
+                assert is_required_args_error(name, text, fields), text
+                status = "PASS (Required Args Schema-Validated)"
+            elif name in PERMISSION_DENIED_OK:
+                failed = text.startswith(f"Error in {name}:")
+                assert not failed or is_permission_denied(name, text), text
+                status = (
+                    "PASS (403 permission_denied Allowlisted)"
+                    if failed
+                    else "PASS (Live Payload OK)"
+                )
+            elif name in SAMPLE_ARG_TOOLS:
+                assert sample_result_ok(name, text, has_credentials), text
+                status = "PASS (Discovered Sample Args)"
             elif name in {
                 "get_historical_market",
                 "get_historical_market_candlesticks",
@@ -355,6 +670,9 @@ async def test_all_discovered_kalshi_tools_live() -> None:
     failed = [r for r in results if r["status"] == "FAIL"]
     assert not failed, f"Live tool verification failed for: {failed}"
     assert len(results) == len(tools)
+    skipped = [r["tool"] for r in results if r["status"].startswith("SKIP")]
+    if skipped:
+        print(f"Sample-arg tools skipped (no discovered data): {sorted(skipped)}")
 
     # Separate verification for expected not-found handling with placeholder identifier
     nf_content = await handle_call_tool(
@@ -452,4 +770,222 @@ async def test_discover_sample_market_skips_or_picks_on_success(
 
     good = {"ticker": "KXGOOD-1", "status": "active", "event_ticker": "KXGOOD"}
     payload["events"].append({"markets": [good]})
-    assert await discover_sample_market() == good
+    assert await discover_sample_market() == (good, None)
+
+    payload["events"][-1].update({"event_ticker": "KXGOOD", "series_ticker": "KXS"})
+    assert await discover_sample_market() == (good, "KXS")
+
+
+def test_extract_event_series_maps_events_that_carry_a_series() -> None:
+    text = json.dumps(
+        {
+            "events": [
+                {"event_ticker": "KXA", "series_ticker": "KXSA"},
+                {"event_ticker": "KXB", "series_ticker": ""},
+                {"event_ticker": "KXC"},
+                {"series_ticker": "KXSD"},
+            ]
+        }
+    )
+    assert extract_event_series(text) == {"KXA": "KXSA"}
+
+
+def _registered() -> dict[str, Any]:
+    return {name: tool for name, (tool, _) in ToolRegistry._tools.items()}
+
+
+def test_schema_validated_set_is_every_required_tool_the_sweep_cannot_feed() -> None:
+    registered = _registered()
+    required = {
+        name for name, tool in registered.items() if tool.input_schema.get("required")
+    }
+    fed = (
+        SIMULATION_PREVIEW_TOOLS
+        | AUTH_REQUIRED_TOOLS
+        | PUBLIC_PARAM_TOOLS
+        | SAMPLE_ARG_TOOLS
+    )
+    assert fed <= set(registered)
+    assert REQUIRES_ARGS_SCHEMA_VALIDATED == required - fed
+    for name, fields in SCHEMA_VALIDATED_REQUIRED.items():
+        assert set(registered[name].input_schema["required"]) == fields, name
+
+
+def test_live_sweep_lists_hold_only_registered_read_tools() -> None:
+    registered = _registered()
+    assert PERMISSION_DENIED_OK <= set(registered)
+    reads = PERMISSION_DENIED_OK | SAMPLE_ARG_TOOLS | REQUIRES_ARGS_SCHEMA_VALIDATED
+    reads |= {read for read, _, _ in DISCOVERY_READS.values()}
+    for name in reads:
+        assert name in registered, name
+        assert registered[name].annotations.read_only_hint is True, name
+    fed_or_validated = SAMPLE_ARG_TOOLS | REQUIRES_ARGS_SCHEMA_VALIDATED
+    assert not PERMISSION_DENIED_OK & fed_or_validated
+    assert not SAMPLE_ARG_TOOLS & REQUIRES_ARGS_SCHEMA_VALIDATED
+    assert set(SAMPLE_ARG_EXTRAS) <= SAMPLE_ARG_TOOLS
+    assert WINDOWED_SAMPLE_TOOLS | SAMPLE_NOT_FOUND_OK <= SAMPLE_ARG_TOOLS
+
+
+def test_is_permission_denied_needs_allowlist_403_and_code() -> None:
+    denied = (
+        'Error in get_fcm_fills: Kalshi API 403 on GET /fcm/fills: {"error": '
+        '{"code": "permission_denied"}}'
+    )
+    assert is_permission_denied("get_fcm_fills", denied)
+    held = (
+        "Error in list_quotes: Kalshi API 403 on GET /communications/quotes: "
+        '{"error": {"code": "Either_creator_user_id_or_rfq_creator_user_id_must_be'
+        '_filled."}}'
+    )
+    assert not is_permission_denied("list_quotes", held)
+    other = denied.replace("get_fcm_fills", "get_balance")
+    assert not is_permission_denied("get_balance", other)
+    assert not is_permission_denied(
+        "get_fcm_fills", denied.replace("permission_denied", "forbidden")
+    )
+    assert not is_permission_denied("get_fcm_fills", denied.replace("403", "401"))
+    assert not is_permission_denied("get_fcm_fills", '{"fills": []}')
+
+
+_MISSING_LINE = "    Field required [type=missing, input_value={}, input_type=dict]"
+
+
+def _missing(model: str, fields: list[str]) -> str:
+    noun = "error" if len(fields) == 1 else "errors"
+    lines = [f"{len(fields)} validation {noun} for {model}"]
+    for field in fields:
+        lines.append(f"  {field}")
+        lines.append(_MISSING_LINE)
+    return "\n".join(lines)
+
+
+def test_is_required_args_error_needs_exactly_the_missing_fields() -> None:
+    both = frozenset({"rfq_id", "quote_id"})
+    text = "Error in get_rfq_quote: " + _missing("M", ["rfq_id", "quote_id"])
+    assert is_required_args_error("get_rfq_quote", text, both)
+    assert not is_required_args_error("get_rfq_quote", text, frozenset({"rfq_id"}))
+    one = "Error in get_rfq_quote: " + _missing("M", ["rfq_id"])
+    assert not is_required_args_error("get_rfq_quote", one, both)
+    assert not is_required_args_error("get_quote", text, both)
+    prefix = "Error in get_rfq_quote: Kalshi API 400 on GET /x: "
+    http = prefix + _missing("M", ["rfq_id", "quote_id"])
+    assert not is_required_args_error("get_rfq_quote", http, both)
+    assert not is_required_args_error("get_rfq_quote", "Error in get_rfq_quote:", both)
+
+
+@pytest.mark.asyncio
+async def test_schema_validated_tools_fail_locally_without_a_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[str] = []
+
+    async def no_request(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        sent.append(path)
+        raise AssertionError(f"unexpected request {method} {path}")
+
+    monkeypatch.setattr(kalshi_client, "_request", no_request)
+    for name, fields in SCHEMA_VALIDATED_REQUIRED.items():
+        content = await handle_call_tool(name, {})
+        assert is_required_args_error(name, content[0].text, fields), content
+    assert sent == []
+
+
+def _full_discovery() -> dict[str, dict[str, Any] | None]:
+    return {
+        "market": {"ticker": "KXGOOD-1", "event_ticker": "KXGOOD"},
+        "event": {"event_ticker": "KXGOOD", "series_ticker": "KXS"},
+        "milestone": {"id": "m-1", "type": "football_game"},
+        "order_group": {"id": "og-1"},
+        "rfq": {"id": "rfq-1"},
+        "structured_target": {"id": "st-1"},
+        "metro": {"id": "jambase:1"},
+        "transfer": {"transfer_id": "t-1"},
+    }
+
+
+def test_sample_args_for_uses_discovered_data_or_names_the_gap() -> None:
+    window = (1000, 4600)
+    found = _full_discovery()
+    assert sample_args_for("get_market_orderbooks", found, window) == {
+        "tickers": ["KXGOOD-1"]
+    }
+    assert sample_args_for("get_event_candlesticks", found, window) == {
+        "series_ticker": "KXS",
+        "ticker": "KXGOOD",
+        "start_ts": 1000,
+        "end_ts": 4600,
+        "period_interval": 60,
+    }
+    assert sample_args_for("get_live_data", found, window) == {
+        "type": "football_game",
+        "milestone_id": "m-1",
+    }
+    assert sample_args_for("search_concerts", {}, window) == {"q": "live"}
+
+    found["order_group"] = None
+    reason = sample_args_for("get_order_group", found, window)
+    assert reason == "no usable order_group discovered"
+    found["event"] = {"event_ticker": "KXGOOD", "series_ticker": None}
+    assert sample_args_for("get_event_metadata", found, window) == {
+        "event_ticker": "KXGOOD"
+    }
+    reason = sample_args_for("get_event_forecast_percentile_history", found, window)
+    assert reason == "discovered event has no series_ticker"
+    found["milestone"] = {"id": "m-1"}
+    assert sample_args_for("get_game_stats", found, window) == {"milestone_id": "m-1"}
+    reason = sample_args_for("get_live_data", found, window)
+    assert reason == "discovered milestone has no type"
+
+
+@pytest.mark.asyncio
+async def test_sample_args_pass_local_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[str] = []
+
+    async def fake_request(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        sent.append(f"{method} {path}")
+        return {}
+
+    monkeypatch.setattr(kalshi_client, "_request", fake_request)
+    registered = _registered()
+    found = _full_discovery()
+    for name in sorted(SAMPLE_ARG_TOOLS):
+        args = sample_args_for(name, found, (1000, 4600))
+        assert isinstance(args, dict), (name, args)
+        required = set(registered[name].input_schema.get("required", []))
+        assert required <= set(args), name
+        text = (await handle_call_tool(name, args))[0].text
+        failed = text.startswith(f"Error in {name}:")
+        assert not failed or MISSING_CREDENTIALS_TEXT in text, (name, text)
+    assert all(entry.startswith("GET ") for entry in sent), sent
+
+
+def test_first_listed_fails_on_bad_results_and_skips_when_empty() -> None:
+    for text in (
+        "Error in list_rfqs: Kalshi API 500 on GET /communications/rfqs",
+        "not json",
+        "[]",
+        '{"rfqs": {}}',
+    ):
+        with pytest.raises(AssertionError):
+            first_listed("list_rfqs", text, "rfqs")
+    assert first_listed("list_rfqs", '{"rfqs": []}', "rfqs") is None
+    assert first_listed("list_rfqs", '{"cursor": ""}', "rfqs") is None
+    assert first_listed("list_rfqs", '{"rfqs": ["x", {"id": "r"}]}', "rfqs") == {
+        "id": "r"
+    }
+
+
+def test_sample_result_ok_allows_only_listed_outcomes() -> None:
+    assert sample_result_ok("get_rfq", '{"rfq": {}}', True)
+    assert not sample_result_ok("get_rfq", "Error in get_rfq: Kalshi API 404", True)
+    assert sample_result_ok(
+        "get_game_stats", "Error in get_game_stats: Kalshi API 404 on GET /x", True
+    )
+    assert not sample_result_ok(
+        "get_game_stats", "Error in get_game_stats: Kalshi API 403 on GET /x", True
+    )
+    gated = "Error in get_rfq: This action needs a Kalshi API key. Set it."
+    assert sample_result_ok("get_rfq", gated, False)
+    assert not sample_result_ok("get_rfq", gated, True)
