@@ -111,10 +111,6 @@ SAMPLE_ARG_SOURCES: dict[str, tuple[str, dict[str, str]]] = {
         "event",
         {"series_ticker": "series_ticker", "ticker": "event_ticker"},
     ),
-    "get_event_forecast_percentile_history": (
-        "event",
-        {"series_ticker": "series_ticker", "ticker": "event_ticker"},
-    ),
     "get_live_data_by_milestone": ("milestone", {"milestone_id": "id"}),
     "get_game_stats": ("milestone", {"milestone_id": "id"}),
     "get_live_data": ("milestone", {"type": "type", "milestone_id": "id"}),
@@ -131,22 +127,18 @@ SAMPLE_ARG_SOURCES: dict[str, tuple[str, dict[str, str]]] = {
 SAMPLE_ARG_TOOLS = frozenset(SAMPLE_ARG_SOURCES)
 SAMPLE_ARG_EXTRAS: dict[str, dict[str, Any]] = {
     "get_event_candlesticks": {"period_interval": 60},
-    "get_event_forecast_percentile_history": {
-        "percentiles": [5000],
-        "period_interval": 60,
-    },
     "search_concerts": {"q": "live"},
 }
 # These take the sweep's one-hour candle window as start_ts and end_ts.
-WINDOWED_SAMPLE_TOOLS = frozenset(
-    {"get_event_candlesticks", "get_event_forecast_percentile_history"}
-)
+WINDOWED_SAMPLE_TOOLS = frozenset({"get_event_candlesticks"})
 # 404 means Kalshi has no live data for that milestone, as for get_event_live_data.
 SAMPLE_NOT_FOUND_OK = frozenset(
     {"get_live_data_by_milestone", "get_game_stats", "get_live_data"}
 )
 
 # Tools the sweep cannot feed real args: no discovery read returns their ids.
+# get_event_forecast_percentile_history is here too: the spec has no field that
+# says which events carry a forecast, and an event without one answers 400.
 # Each is called with {} and must fail local validation naming exactly these
 # fields, without sending a request.
 SCHEMA_VALIDATED_REQUIRED: dict[str, frozenset[str]] = {
@@ -155,6 +147,16 @@ SCHEMA_VALIDATED_REQUIRED: dict[str, frozenset[str]] = {
     "get_weather_index": frozenset({"city"}),
     "get_weather_index_calibrations": frozenset({"city"}),
     "get_fcm_subtrader_blocked_categories": frozenset({"subtrader_id"}),
+    "get_event_forecast_percentile_history": frozenset(
+        {
+            "series_ticker",
+            "ticker",
+            "percentiles",
+            "start_ts",
+            "end_ts",
+            "period_interval",
+        }
+    ),
 }
 REQUIRES_ARGS_SCHEMA_VALIDATED = frozenset(SCHEMA_VALIDATED_REQUIRED)
 
@@ -966,7 +968,7 @@ def test_sample_args_for_uses_discovered_data_or_names_the_gap() -> None:
     assert sample_args_for("get_event_metadata", found, window) == {
         "event_ticker": "KXGOOD"
     }
-    reason = sample_args_for("get_event_forecast_percentile_history", found, window)
+    reason = sample_args_for("get_event_candlesticks", found, window)
     assert reason == "discovered event has no series_ticker"
     found["milestone"] = {"id": "m-1"}
     assert sample_args_for("get_game_stats", found, window) == {"milestone_id": "m-1"}
