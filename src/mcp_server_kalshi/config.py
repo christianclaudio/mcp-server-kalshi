@@ -134,6 +134,17 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
+    @field_validator("KALSHI_ENV", mode="before")
+    @classmethod
+    def _normalize_env(cls, value: object) -> object:
+        """Accept `` PROD `` as prod and blank as demo; refuse anything else."""
+        text = value.strip().lower() if isinstance(value, str) else value
+        if text == "":
+            return "demo"
+        if text not in ("demo", "prod"):
+            raise ValueError("KALSHI_ENV must be demo or prod")
+        return text
+
     @field_validator("KALSHI_MCP_TOOL_SEARCH_BACKEND", mode="before")
     @classmethod
     def _normalize_tool_search_backend(cls, value: object) -> object:
