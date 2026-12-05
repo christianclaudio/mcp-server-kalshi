@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import importlib.util
+import inspect
 import json
 import logging
 import signal
@@ -244,6 +245,17 @@ def _is_read_only(ann: Any) -> bool:
     return bool(getattr(ann, "readOnlyHint", False))
 
 
+# Largest HTTP request body, in bytes, that the streamable HTTP transport accepts. A
+# larger body is rejected with HTTP 413 before any session or tool code runs, so a tool
+# that takes a big input must fit under it. Raise this one value if a tool needs more;
+# ``http_app(max_request_body_size=...)`` still overrides it per call. It is read at
+# call time. Needs FastMCP >= 4.2.7 (the first release whose ``http_app()`` accepts
+# ``max_request_body_size``).
+MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024
+
+_HTTP_APP_SIGNATURE = inspect.signature(FastMCP.http_app)
+
+
 class KalshiFastMCP(FastMCP):
     _custom_version: str | None = None
     server: Any = None
@@ -298,6 +310,20 @@ class KalshiFastMCP(FastMCP):
             return await self._mcp_server.run(*args, **kwargs)
         return await self.run_stdio_async(show_banner=False)
 
+    def http_app(self, *args: Any, **kwargs: Any) -> Any:
+        """``FastMCP.http_app`` with the house request-body cap filled in.
+
+        ``max_request_body_size`` missing or ``None`` becomes ``MAX_REQUEST_BODY_SIZE``
+        (FastMCP's own ``None`` would mean the SDK default, so ``None`` here means "use
+        the house default"). An explicit integer, positional or keyword, wins. Every
+        other argument passes through unchanged. ``streamable_http_app`` and so
+        ``run_streamable_http`` (the app uvicorn serves) build through this method.
+        """
+        bound = _HTTP_APP_SIGNATURE.bind(self, *args, **kwargs)
+        if bound.arguments.get("max_request_body_size") is None:
+            bound.arguments["max_request_body_size"] = MAX_REQUEST_BODY_SIZE
+        return FastMCP.http_app(*bound.args, **bound.kwargs)
+
     def streamable_http_app(
         self,
         path: str | None = None,
@@ -314,6 +340,8 @@ class KalshiFastMCP(FastMCP):
         )
         if allowed_hosts is None:
             allowed_hosts = [host, "localhost", f"{host}:{port}", f"localhost:{port}"]
+        if kwargs.get("max_request_body_size") is None:
+            kwargs["max_request_body_size"] = MAX_REQUEST_BODY_SIZE
         return self.http_app(
             path=path,
             transport="streamable-http",
