@@ -6,7 +6,8 @@ import inspect
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from types import MethodType
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -307,7 +308,8 @@ def test_bridge_fills_the_default_for_missing_and_none(
     http_app_calls: list[dict[str, Any]],
 ) -> None:
     """The bridge sets the default itself, so a server without the shadow is capped."""
-    bare = FastMCP("bare")
+    # A plain FastMCP on purpose (no shadow); the cast keeps strict typing happy.
+    bare = cast(srv.KalshiFastMCP, FastMCP("bare"))
     srv.KalshiFastMCP.streamable_http_app(bare)
     srv.KalshiFastMCP.streamable_http_app(bare, max_request_body_size=None)
     srv.KalshiFastMCP.streamable_http_app(bare, max_request_body_size=777)
@@ -323,5 +325,6 @@ def test_bridge_fills_the_default_for_missing_and_none(
 
 def test_every_built_server_carries_the_shadow() -> None:
     shadow = srv.KalshiFastMCP.http_app
-    assert srv.mcp.http_app.__func__ is shadow
-    assert srv.create_server().http_app.__func__ is shadow
+    for bound in (srv.mcp.http_app, srv.create_server().http_app):
+        assert isinstance(bound, MethodType)
+        assert bound.__func__ is shadow
