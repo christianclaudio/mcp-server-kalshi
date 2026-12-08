@@ -30,11 +30,11 @@ PERMISSION_DENIED_OK = frozenset(
     }
 )
 
-# list_quotes is called with the spec's self filter (user_filter=self); the spec marks
-# no filter required. The creator ID filters were removed from this server, so they
-# are never sent. If Kalshi still answers 403 with the code below (its name mentions
-# those removed filters), only that exact code passes, and the sweep logs it as a gap
-# between the server and the spec.
+# list_quotes is called with the spec's self filter (user_filter=self), which now returns
+# the caller's quotes. The creator ID filters were removed from this server, so they are
+# never sent. Kalshi used to answer 403 with the code below (its name mentions those
+# removed filters); if it ever does again, only that exact code passes, and the sweep
+# logs it as a gap between the server and the spec.
 LIST_QUOTES_ARGS: dict[str, Any] = {"user_filter": "self"}
 LIST_QUOTES_SPEC_GAP_CODE = (
     "Either_creator_user_id_or_rfq_creator_user_id_must_be_filled."
