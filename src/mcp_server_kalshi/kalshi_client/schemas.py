@@ -44,6 +44,22 @@ class MCPSchemaBaseModel(BaseModel):
         }
 
 
+def _reject_removed_filters(data: Any, replacements: dict[str, str]) -> Any:
+    """Refuse a request that still passes a filter Kalshi removed.
+
+    The published schema no longer lists these names, but pydantic ignores unknown
+    fields, so without this check the filter would be dropped silently and the
+    caller would get unfiltered results.
+    """
+    if isinstance(data, dict):
+        for name, replacement in replacements.items():
+            if name in data:
+                raise ValueError(
+                    f"{name} is no longer supported; use {replacement} instead."
+                )
+    return data
+
+
 def _page_limit(maximum: int, *, minimum: int = 1) -> Any:
     """Optional page size bounded by the endpoint's own OpenAPI v3.36.0 limits."""
     return Field(
@@ -1211,19 +1227,18 @@ class ListRFQsRequest(_Paginated):
             "list the allowed values."
         ),
     )
-    creator_user_id: str | None = Field(
-        default=None,
-        description=(
-            "Deprecated. Filter RFQs by creator user UUID. Use user_filter=self "
-            "for the authenticated user."
-        ),
-    )
     user_filter: Literal["self"] | None = Field(
         default=None,
         description=(
             "Omit to return all results. Use self to filter by the authenticated user."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_creator_filter(cls, data: Any) -> Any:
+        # Kalshi OpenAPI v3.39.0 marks creator_user_id deprecated; changelog May 1, 2026.
+        return _reject_removed_filters(data, {"creator_user_id": "user_filter=self"})
 
 
 class GetRFQRequest(MCPSchemaBaseModel):
@@ -1280,10 +1295,6 @@ class ListQuotesRequest(_Paginated):
             "list the allowed values."
         ),
     )
-    quote_creator_user_id: str | None = Field(
-        default=None,
-        description="Deprecated. Filter quotes by quote creator user ID.",
-    )
     user_filter: Literal["self"] | None = Field(
         default=None,
         description="Filter for quotes created by the authenticated user.",
@@ -1293,10 +1304,6 @@ class ListQuotesRequest(_Paginated):
         description=(
             "Filter for quotes responding to RFQs created by the authenticated user."
         ),
-    )
-    rfq_creator_user_id: str | None = Field(
-        default=None,
-        description="Deprecated. Filter quotes by RFQ creator user ID.",
     )
     rfq_creator_subtrader_id: str | None = Field(
         default=None,
@@ -1310,17 +1317,18 @@ class ListQuotesRequest(_Paginated):
         ),
     )
 
-
-class GetQuoteRequest(MCPSchemaBaseModel):
-    """GET /communications/quotes/{quote_id}. Deprecated in the spec."""
-
-    quote_id: str = Field(
-        ...,
-        description=(
-            "Quote UUID. Pass the ID exactly as received when the quote was created; "
-            "malformed IDs return HTTP 400."
-        ),
-    )
+    @model_validator(mode="before")
+    @classmethod
+    def reject_removed_creator_filters(cls, data: Any) -> Any:
+        # Kalshi OpenAPI v3.39.0 marks both creator filters deprecated; changelog
+        # May 1, 2026 (user_filter=self and rfq_user_filter=self replace them).
+        return _reject_removed_filters(
+            data,
+            {
+                "quote_creator_user_id": "user_filter=self",
+                "rfq_creator_user_id": "rfq_user_filter=self",
+            },
+        )
 
 
 class ListApiKeysRequest(MCPSchemaBaseModel):

@@ -490,12 +490,6 @@ EXPECTED_ANNOTATIONS: dict[str, dict[str, Any]] = {
         "idempotent": True,
         "openWorld": False,
     },
-    "get_quote": {
-        "readOnly": True,
-        "destructive": False,
-        "idempotent": True,
-        "openWorld": False,
-    },
     "list_api_keys": {
         "readOnly": True,
         "destructive": False,

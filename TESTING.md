@@ -37,7 +37,7 @@ KALSHI_ENV=prod KALSHI_READONLY=1 FASTMCP_CHECK_FOR_UPDATES=off uv run pytest te
 - `-m` must be exactly `live`. `tests/conftest.py` treats any other marker expression (for example `-m "live and not slow"`) as an offline run and clears every `KALSHI_*` variable, `KALSHI_READONLY` included, before the server loads.
 - The live test fails before its first call if it targets production without `KALSHI_READONLY=1`. Write tools are not listed in read-only mode, so no order is placed or changed.
 - `get_order_queue_positions` with no filter must return a validation error; the read with `market_tickers` must succeed.
-- A pass means no tool is FAIL. Each tool returns a payload or one of these: a 403 with `permission_denied` for a tool in `PERMISSION_DENIED_OK`; for a tool in `REQUIRES_ARGS_SCHEMA_VALIDATED`, a local validation error naming exactly its required fields with no request sent; for `list_quotes`, called with `user_filter=self`, only a 403 whose code is `Either_creator_user_id_or_rfq_creator_user_id_must_be_filled.`, which the sweep logs as a gap between the server and the spec; or a 400/404 where the test already allows one. A tool fed discovered args is `SKIP` when discovery finds nothing usable; that is reported, not counted as a pass.
+- A pass means no tool is FAIL. Each tool returns a payload or one of these: a 403 with `permission_denied` for a tool in `PERMISSION_DENIED_OK`; for a tool in `REQUIRES_ARGS_SCHEMA_VALIDATED`, a local validation error naming exactly its required fields with no request sent; for `list_quotes`, called with `user_filter=self`, only a 403 whose code is `Either_creator_user_id_or_rfq_creator_user_id_must_be_filled.` (Kalshi's error name; this server no longer sends the removed creator ID filters), which the sweep logs as a gap between the server and the spec; or a 400/404 where the test already allows one. A tool fed discovered args is `SKIP` when discovery finds nothing usable; that is reported, not counted as a pass.
 
 ---
 
@@ -64,7 +64,7 @@ KALSHI_ENV=prod KALSHI_READONLY=1 FASTMCP_CHECK_FOR_UPDATES=off uv run pytest te
 ## 🛡️ Verification Scripts
 
 ```bash
-# Verify all 101 MCP tool contracts and MCP 2.0 annotations
+# Verify all 100 MCP tool contracts and MCP 2.0 annotations
 uv run python scripts/check_tool_contract.py
 
 # Verify parity against live Kalshi OpenAPI documentation
