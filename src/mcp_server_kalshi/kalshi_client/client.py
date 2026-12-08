@@ -655,12 +655,6 @@ class KalshiAPIClient(BaseAPIClient):
         self._require_auth()
         return await self.get("/communications/quotes", params=params)
 
-    async def get_quote(self, quote_id: str) -> Any:
-        """GET /communications/quotes/{quote_id}. Deprecated in the spec."""
-        self._require_auth()
-        quoted = urllib.parse.quote(quote_id, safe="")
-        return await self.get(f"/communications/quotes/{quoted}")
-
     async def list_api_keys(self, params: dict[str, Any] | None = None) -> Any:
         """GET /api_keys."""
         self._require_auth()

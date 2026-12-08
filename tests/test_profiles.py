@@ -1,4 +1,4 @@
-"""Profiles, Tool Search, and Code Mode. The default catalog stays the 101 tools."""
+"""Profiles, Tool Search, and Code Mode. The default catalog stays the 100 tools."""
 
 from __future__ import annotations
 
@@ -102,14 +102,14 @@ async def test_full_profile_is_the_unchanged_catalog() -> None:
     app = create_server(profile="full")
     tools = await app.list_tools()
     assert _names(tools) == set(ToolRegistry._tools)
-    assert len(tools) == 101
+    assert len(tools) == 100
     assert SYNTHETIC.isdisjoint(_names(tools))
 
 
 async def test_every_catalog_tool_has_an_explicit_read_only_hint() -> None:
-    """readOnlyHint is true or false on every one of the 101 tools."""
+    """readOnlyHint is true or false on every one of the 100 tools."""
     tools = await create_server(profile="full").list_tools()
-    assert len(tools) == 101
+    assert len(tools) == 100
     for tool in tools:
         assert tool.annotations is not None, tool.name
         hint = tool.annotations.read_only_hint
@@ -139,11 +139,10 @@ async def test_readonly_profile_keeps_only_read_only_tools() -> None:
     readonly = await create_server(profile="readonly").list_tools()
     expected = {tool.name for tool in full if is_read_only_tool(tool)}
     assert _names(readonly) == expected
-    assert len(readonly) == 94
+    assert len(readonly) == 93
     for name in (
         "get_fcm_positions",
         "list_rfqs",
-        "get_quote",
         "get_weather_index",
         "list_structured_targets",
         "list_incentive_programs",
@@ -397,8 +396,8 @@ def test_main_profile_flag_rebuilds_the_gateway(
 
 
 _PROFILE_COUNTS = {
-    "full": (101, 94),
-    "readonly": (94, 94),
+    "full": (100, 93),
+    "readonly": (93, 93),
     "markets": (44, 44),
     "portfolio": (31, 31),
 }
@@ -441,7 +440,7 @@ async def test_job_lists_and_full_only_partition_the_catalog() -> None:
     jobs = MARKETS_TOOLS | PORTFOLIO_TOOLS
     assert jobs | FULL_ONLY_TOOLS == full
     assert jobs.isdisjoint(FULL_ONLY_TOOLS)
-    assert len(FULL_ONLY_TOOLS) == 30
+    assert len(FULL_ONLY_TOOLS) == 29
     assert len(MARKETS_TOOLS) == 44
     assert len(PORTFOLIO_TOOLS) == 31
     assert len(jobs) == 71

@@ -139,7 +139,6 @@ FULL_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_rfq",
         "get_rfq_quote",
         "list_quotes",
-        "get_quote",
         "list_api_keys",
         "get_weather_point_availability",
         "get_concert_cancellation_availability",

@@ -98,7 +98,6 @@ EXPECTED_TOOLS = {
     "get_rfq",
     "get_rfq_quote",
     "list_quotes",
-    "get_quote",
     "list_api_keys",
     "get_account_api_usage_level_volume_progress",
     "get_live_data_by_milestone",

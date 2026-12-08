@@ -100,7 +100,6 @@ from mcp_server_kalshi.kalshi_client.schemas import (
     GetOrderQueuePositionsRequest,
     GetOrderRequest,
     GetPositionsRequest,
-    GetQuoteRequest,
     GetRFQBatchBestQuotesRequest,
     GetRFQBatchQuotesRequest,
     GetRFQBatchRequest,
@@ -710,7 +709,7 @@ def create_server(
     """Build a gateway with the catalog, profile, and optional discovery transforms.
 
     Defaults match the process settings. ``full`` with both discovery flags off
-    is today's 101-tool catalog.
+    is today's 100-tool catalog.
     """
     token = read_auth_token()
     root = KalshiFastMCP(
@@ -966,7 +965,7 @@ async def handle_get_market_rules(request: dict[str, Any]) -> Any:
         "ticker": req.ticker,
         "title": market.get("title"),
         "status": market.get("status"),
-        "expiration_time": market.get("expiration_time"),
+        "latest_expiration_time": market.get("latest_expiration_time"),
         "can_close_early": market.get("can_close_early"),
         "early_close_condition": market.get("early_close_condition"),
         "settlement_timer_seconds": market.get("settlement_timer_seconds"),
@@ -2358,9 +2357,8 @@ async def handle_list_block_trade_proposals(request: dict[str, Any]) -> Any:
     name="list_rfqs",
     description=(
         "List RFQs (GET /communications/rfqs). Pass cursors back unchanged. "
-        "user_filter=self filters to the authenticated user. creator_user_id is "
-        "deprecated. A malformed cursor or invalid creator_user_id UUID returns "
-        "HTTP 400. status is a free string in the spec; it does not publish the "
+        "user_filter=self filters to the authenticated user. A malformed cursor "
+        "returns HTTP 400. status is a free string in the spec; it does not publish the "
         "allowed values."
     ),
     input_schema=ListRFQsRequest,
@@ -2408,8 +2406,9 @@ async def handle_get_rfq_quote(request: dict[str, Any]) -> Any:
     name="list_quotes",
     description=(
         "List quotes visible to you (GET /communications/quotes). With rfq_id, quotes "
-        "are sorted on the RFQ's main side. rfq_creator_subtrader_id is FCM members "
-        "only. quote_creator_user_id and rfq_creator_user_id are deprecated. status "
+        "are sorted on the RFQ's main side. user_filter=self lists quotes you created and "
+        "rfq_user_filter=self lists quotes responding to your RFQs. "
+        "rfq_creator_subtrader_id is FCM members only. status "
         "is a free string in the spec; it does not publish the allowed values. "
         "Pass cursors back unchanged."
     ),
@@ -2421,24 +2420,6 @@ async def handle_get_rfq_quote(request: dict[str, Any]) -> Any:
 )
 async def handle_list_quotes(request: dict[str, Any]) -> Any:
     return await kalshi_client.list_quotes(_params(request, ListQuotesRequest))
-
-
-@ToolRegistry.register_tool(
-    name="get_quote",
-    description=(
-        "DEPRECATED: use get_rfq_quote (GET /communications/rfqs/{rfq_id}/quotes/"
-        "{quote_id}) instead. Get one quote by id "
-        "(GET /communications/quotes/{quote_id}). The spec marks this route deprecated."
-    ),
-    input_schema=GetQuoteRequest,
-    read_only=True,
-    destructive=False,
-    idempotent=True,
-    open_world=False,
-)
-async def handle_get_quote(request: dict[str, Any]) -> Any:
-    req = GetQuoteRequest(**request)
-    return await kalshi_client.get_quote(req.quote_id)
 
 
 @ToolRegistry.register_tool(
@@ -3147,7 +3128,7 @@ def main() -> None:
 
 
 # Settings are read at import. The default (full, discovery off) adds nothing,
-# so the served catalog stays the 101 tools registered above.
+# so the served catalog stays the 100 tools registered above.
 _apply_discovery(
     mcp,
     profile=settings.KALSHI_MCP_PROFILE,

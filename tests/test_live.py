@@ -30,9 +30,11 @@ PERMISSION_DENIED_OK = frozenset(
     }
 )
 
-# list_quotes is called with the spec's self filter; spec 3.36.0 marks no filter
-# required. Live Kalshi has still answered 403 with the code below. Only that exact
-# code passes, and the sweep logs it as a gap between the server and the spec.
+# list_quotes is called with the spec's self filter (user_filter=self), which now returns
+# the caller's quotes. The creator ID filters were removed from this server, so they are
+# never sent. Kalshi used to answer 403 with the code below (its name mentions those
+# removed filters); if it ever does again, only that exact code passes, and the sweep
+# logs it as a gap between the server and the spec.
 LIST_QUOTES_ARGS: dict[str, Any] = {"user_filter": "self"}
 LIST_QUOTES_SPEC_GAP_CODE = (
     "Either_creator_user_id_or_rfq_creator_user_id_must_be_filled."
@@ -143,7 +145,6 @@ SAMPLE_NOT_FOUND_OK = frozenset(
 # fields, without sending a request.
 SCHEMA_VALIDATED_REQUIRED: dict[str, frozenset[str]] = {
     "get_rfq_quote": frozenset({"rfq_id", "quote_id"}),
-    "get_quote": frozenset({"quote_id"}),
     "get_weather_index": frozenset({"city"}),
     "get_weather_index_calibrations": frozenset({"city"}),
     "get_fcm_subtrader_blocked_categories": frozenset({"subtrader_id"}),
@@ -905,7 +906,7 @@ def test_is_required_args_error_needs_exactly_the_missing_fields() -> None:
     assert not is_required_args_error("get_rfq_quote", text, frozenset({"rfq_id"}))
     one = "Error in get_rfq_quote: " + _missing("M", ["rfq_id"])
     assert not is_required_args_error("get_rfq_quote", one, both)
-    assert not is_required_args_error("get_quote", text, both)
+    assert not is_required_args_error("get_rfq", text, both)
     prefix = "Error in get_rfq_quote: Kalshi API 400 on GET /x: "
     http = prefix + _missing("M", ["rfq_id", "quote_id"])
     assert not is_required_args_error("get_rfq_quote", http, both)
@@ -1041,7 +1042,9 @@ def test_list_quotes_uses_spec_self_filter() -> None:
     schema = _registered()["list_quotes"].input_schema
     assert not schema.get("required")
     assert "user_filter" in schema["properties"]
-    assert "quote_creator_user_id" in schema["properties"]
+    assert "rfq_user_filter" in schema["properties"]
+    assert "quote_creator_user_id" not in schema["properties"]
+    assert "rfq_creator_user_id" not in schema["properties"]
     assert LIST_QUOTES_ARGS == {"user_filter": "self"}
 
 

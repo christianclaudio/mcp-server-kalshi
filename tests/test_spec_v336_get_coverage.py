@@ -37,6 +37,18 @@ CLIENT = (
 # Reads that are not themselves a Trade API GET.
 NON_GET_READS = frozenset({"get_environment", "get_market_rules", "fetch_rules_pdf"})
 
+# Spec GETs that carry `deprecated: true` and have no tool on purpose: Kalshi OpenAPI
+# v3.39.0 (https://docs.kalshi.com/openapi.yaml) marks GET /communications/quotes/{quote_id}
+# deprecated in favor of GET /communications/rfqs/{rfq_id}/quotes/{quote_id}, and the
+# changelog of Jul 9, 2026 says to use the RFQ-scoped lookup (tool get_rfq_quote).
+DEPRECATED_SPEC_GETS = frozenset({"/communications/quotes/{quote_id}"})
+
+# Query params the pinned spec marks `deprecated: true` and the tools no longer expose.
+# Changelog of May 1, 2026: user_filter=self (and rfq_user_filter=self) replace them.
+DEPRECATED_SPEC_QUERY_PARAMS = frozenset(
+    {"creator_user_id", "quote_creator_user_id", "rfq_creator_user_id"}
+)
+
 # Spec path -> tool. One tool per GET.
 GET_TOOLS: dict[str, str] = {
     "/exchange/status": "get_exchange_status",
@@ -96,7 +108,6 @@ GET_TOOLS: dict[str, str] = {
     "/communications/rfq_batches/{rfq_batch_id}/best_quotes": "get_rfq_batch_best_quotes",
     "/communications/rfq_batches/{rfq_batch_id}/quotes": "get_rfq_batch_quotes",
     "/communications/quotes": "list_quotes",
-    "/communications/quotes/{quote_id}": "get_quote",
     "/api_keys": "list_api_keys",
     "/account/limits": "get_account_limits",
     "/account/api_usage_level/volume_progress": (
@@ -266,7 +277,6 @@ NEW_CASES: list[
             "subaccount": 2,
             "limit": 10,
             "status": "open",
-            "creator_user_id": "user-1",
             "user_filter": "self",
         },
         {
@@ -276,7 +286,6 @@ NEW_CASES: list[
             "subaccount": "2",
             "limit": "10",
             "status": "open",
-            "creator_user_id": "user-1",
             "user_filter": "self",
         },
         {},
@@ -298,10 +307,8 @@ NEW_CASES: list[
             "max_ts": 2,
             "limit": 25,
             "status": "open",
-            "quote_creator_user_id": "maker",
             "user_filter": "self",
             "rfq_user_filter": "self",
-            "rfq_creator_user_id": "creator",
             "rfq_creator_subtrader_id": "sub",
             "rfq_id": "RFQ",
         },
@@ -311,16 +318,13 @@ NEW_CASES: list[
             "max_ts": "2",
             "limit": "25",
             "status": "open",
-            "quote_creator_user_id": "maker",
             "user_filter": "self",
             "rfq_user_filter": "self",
-            "rfq_creator_user_id": "creator",
             "rfq_creator_subtrader_id": "sub",
             "rfq_id": "RFQ",
         },
         {},
     ),
-    ("get_quote", True, {"quote_id": "QTE"}, {}, {}),
     (
         "list_api_keys",
         True,
@@ -693,7 +697,14 @@ def test_pinned_spec_get_paths_each_have_a_read_only_tool() -> None:
         for path, item in root["paths"].items()
         if isinstance(item, dict) and "get" in item
     }
-    assert spec_gets == set(GET_TOOLS)
+    deprecated_gets = {
+        path
+        for path, item in root["paths"].items()
+        if isinstance(item, dict) and item.get("get", {}).get("deprecated") is True
+    }
+    assert deprecated_gets == DEPRECATED_SPEC_GETS
+    live_gets = spec_gets - DEPRECATED_SPEC_GETS
+    assert live_gets == set(GET_TOOLS)
     assert len(GET_TOOLS) == len(set(GET_TOOLS.values()))
 
     tools = {tool.name: tool for tool in server.ToolRegistry.get_tools()}
@@ -701,7 +712,7 @@ def test_pinned_spec_get_paths_each_have_a_read_only_tool() -> None:
         tool = tools[name]
         assert tool.annotations is not None
         assert tool.annotations.read_only_hint is True, name
-        assert path in spec_gets
+        assert path in live_gets
 
     read_only = {
         name
@@ -715,7 +726,7 @@ def test_pinned_spec_get_paths_each_have_a_read_only_tool() -> None:
         for call in extract_client_calls(CLIENT)
         if call.method == "GET"
     }
-    missing = sorted(path for path in spec_gets if normalize_path(path) not in called)
+    missing = sorted(path for path in live_gets if normalize_path(path) not in called)
     assert missing == []
 
 
@@ -724,11 +735,16 @@ def test_new_get_parameters_match_the_pinned_spec() -> None:
     root = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
     tools = {tool.name: tool for tool in server.ToolRegistry.get_tools()}
     new_names = {case[0] for case in NEW_CASES}
-    assert len(new_names) == 42
+    assert len(new_names) == 41
+    deprecated_seen: set[str] = set()
     for path, name in GET_TOOLS.items():
         if name not in new_names:
             continue
-        spec_params = _operation_params(root, path)
+        all_params = _operation_params(root, path)
+        deprecated_seen |= {
+            param["name"] for param in all_params if param.get("deprecated") is True
+        }
+        spec_params = [p for p in all_params if p.get("deprecated") is not True]
         tool = tools[name]
         schema = getattr(tool, "input_schema", None) or tool.inputSchema
         assert set(schema["properties"]) == {param["name"] for param in spec_params}
@@ -740,3 +756,9 @@ def test_new_get_parameters_match_the_pinned_spec() -> None:
             got = _flat(schema["properties"][param["name"]])
             want = _flat(param.get("schema") or {})
             assert got == want, (name, param["name"], got, want)
+    # Only the three creator ID filters are deprecated query params on these GETs.
+    assert deprecated_seen == DEPRECATED_SPEC_QUERY_PARAMS
+    for name in new_names:
+        tool = tools[name]
+        schema = getattr(tool, "input_schema", None) or tool.inputSchema
+        assert DEPRECATED_SPEC_QUERY_PARAMS.isdisjoint(schema["properties"]), name
