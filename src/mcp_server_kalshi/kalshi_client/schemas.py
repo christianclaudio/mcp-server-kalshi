@@ -61,7 +61,7 @@ def _reject_removed_filters(data: Any, replacements: dict[str, str]) -> Any:
 
 
 def _page_limit(maximum: int, *, minimum: int = 1) -> Any:
-    """Optional page size bounded by the endpoint's own OpenAPI v3.36.0 limits."""
+    """Optional page size bounded by the endpoint's own OpenAPI v3.40.0 limits."""
     return Field(
         default=None,
         ge=minimum,
@@ -707,7 +707,7 @@ class GetMultivariateCollectionRequest(MCPSchemaBaseModel):
 class ListOrderGroupsRequest(MCPSchemaBaseModel):
     """List order groups: groups with a contracts limit over a rolling 15-second window that cancel all their orders when the limit is hit.
 
-    ``limit`` and ``cursor`` predate Kalshi OpenAPI v3.36.0, which documents only
+    ``limit`` and ``cursor`` are not in Kalshi OpenAPI v3.40.0, which documents only
     ``subaccount`` on GET /portfolio/order_groups. They are kept for compatibility and
     still sent as before.
     """

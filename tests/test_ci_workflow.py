@@ -116,6 +116,19 @@ def test_openapi_drift_stays_its_own_job() -> None:
     assert "check_openapi_drift.py" not in tool_contract
 
 
+def test_only_the_scheduled_drift_check_fails_on_new_uncovered() -> None:
+    """The PR drift job stays as it is; the scheduled job also gates new endpoints."""
+    jobs = _jobs_section(_ci_text())
+    pr_job = _job_block(jobs, "openapi-drift")
+    scheduled = _job_block(jobs, "drift-check")
+    assert "--fail-on-new-uncovered" not in pr_job
+    assert "check_openapi_drift.py --fail-on-new-uncovered" in scheduled
+    # The issue step names each failure kind the script can report.
+    assert "Drift / Deprecation Error(s) detected" in scheduled
+    assert "❌ New uncovered endpoints" in scheduled
+    assert "Uncovered baseline is invalid" in scheduled
+
+
 def test_lint_job_keeps_black() -> None:
     """Black stays in the lint-and-types job."""
     body = _job_block(_jobs_section(_ci_text()), "lint-and-types")

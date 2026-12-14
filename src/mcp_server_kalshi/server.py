@@ -1465,10 +1465,13 @@ FCM_ONLY_403_MESSAGE = (
 @ToolRegistry.register_tool(
     name="get_total_resting_order_value",
     description=(
-        "FCM members only. Get the total value, in cents, of resting orders "
-        '(GET /portfolio/summary/total_resting_order_value). Kalshi: "This endpoint '
-        'is only intended for use by FCM members (rare)." Regular member accounts '
-        "get 403 permission_denied; use list_orders(status='resting') instead."
+        "FCM members only. Get the total value of resting orders "
+        "(GET /portfolio/summary/total_resting_order_value). The response carries "
+        "total_resting_order_value_dollars (a dollar string); Kalshi's OpenAPI spec "
+        "v3.40.0 marks the integer total_resting_order_value deprecated. Kalshi: "
+        '"This endpoint is only intended for use by FCM members (rare)." Regular '
+        "member accounts get 403 permission_denied; use list_orders(status='resting') "
+        "instead."
     ),
     input_schema=GetTotalRestingOrderValueRequest,
     read_only=True,

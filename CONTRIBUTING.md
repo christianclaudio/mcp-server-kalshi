@@ -46,6 +46,7 @@ Guards against broken or altered API paths by comparing `client.py` against offi
 ```bash
 uv run python scripts/check_openapi_drift.py
 ```
+The scheduled run adds `--fail-on-new-uncovered`: a spec endpoint that the client does not call and that `scripts/drift_uncovered_baseline.txt` does not list fails the run. Add a tool, or add a baseline line (`METHOD /path/{}  # deprecated|excluded|gap: reason`) that says why there is none.
 
 ### 3. Packaged stdio smoke test
 This fork is not on public PyPI. `scripts/smoke_test_uvx.py` launches a packaged server, completes the JSON-RPC `initialize` handshake, and checks `tools/list`. Build a local wheel, then point `uvx` at that wheel (or install from git):

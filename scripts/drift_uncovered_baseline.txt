@@ -1,0 +1,62 @@
+# Spec endpoints the client does not call, for scripts/check_openapi_drift.py.
+# Format: METHOD /path/{}  # tag: reason. Tag is deprecated, excluded or gap.
+#   deprecated: the spec marks the operation deprecated.
+#   excluded: the spec marks it x-excluded (hidden from the published docs until launch).
+#   gap: documented and live, no tool yet.
+# With --fail-on-new-uncovered, an uncovered endpoint missing from this file fails the
+# scheduled drift check. A line the client now covers, or the spec dropped, only warns.
+# Do not add a line just to make the check pass: say why the endpoint has no tool.
+# Provenance only, not checked: listed from https://docs.kalshi.com/openapi.yaml,
+# info.version 3.40.0, sha256 80eea615035ce8fc08309ec5e8425e545e5286f958ec02ea621f5882b46cde41.
+DELETE /api_keys/{}  # gap: no tool yet (api-keys, write)
+DELETE /communications/block-trade-proposals/{}  # gap: no tool yet (communications, write)
+DELETE /communications/quotes/{}  # deprecated: spec marks it deprecated and names the RFQ-scoped replacement
+DELETE /communications/rfq_batches/{}  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+DELETE /communications/rfq_batches/{}/quotes/{}  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+DELETE /communications/rfqs/{}  # gap: no tool yet (communications, write)
+DELETE /communications/rfqs/{}/quotes/{}  # gap: no tool yet (communications, write)
+DELETE /fcm/subtraders/event_contract_daily_cap  # gap: no tool yet (fcm, write)
+DELETE /portfolio/events/orders  # gap: no tool yet (orders, write)
+DELETE /portfolio/positions/{}/exit_trigger  # excluded: spec x-excluded, hidden from the published docs until event-contract TP/SL launches
+GET /communications/quotes/stats  # gap: no tool yet (communications, read)
+GET /communications/quotes/{}  # deprecated: spec marks it deprecated and names the RFQ-scoped replacement
+GET /dlp_programs  # gap: no tool yet (incentive-programs, read)
+GET /flight_disruption_markets/availability  # excluded: spec x-excluded, hidden from the published docs until flight disruption markets launch
+GET /flight_disruption_markets/flights  # excluded: spec x-excluded, hidden from the published docs until flight disruption markets launch
+GET /portfolio/order_group_multipliers  # gap: no tool yet (order-groups, read)
+POST /account/api_usage_level/upgrade  # gap: no tool yet (account, write)
+POST /api_keys  # gap: no tool yet (api-keys, write)
+POST /api_keys/generate  # gap: no tool yet (api-keys, write)
+POST /communications/block-trade-proposals  # gap: no tool yet (communications, write)
+POST /communications/block-trade-proposals/{}/accept  # gap: no tool yet (communications, write)
+POST /communications/block-trade-proposals/{}/reject  # gap: no tool yet (communications, write)
+POST /communications/quotes  # gap: no tool yet (communications, write)
+POST /communications/rfq_batches  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+POST /communications/rfq_batches/{}/quotes  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+POST /communications/rfqs  # gap: no tool yet (communications, write)
+POST /concert_cancellation_markets  # gap: no tool yet (markets, write)
+POST /fcm/positions/transfers  # gap: no tool yet (fcm, write)
+POST /fcm/subtraders  # gap: no tool yet (fcm, write)
+POST /flight_disruption_markets  # excluded: spec x-excluded, hidden from the published docs until flight disruption markets launch
+POST /multivariate_event_collections/{}  # gap: no tool yet (multivariate, write)
+POST /portfolio/events/orders/with_exit_trigger  # excluded: spec x-excluded, hidden from the published docs until event-contract TP/SL launches
+POST /portfolio/intra_exchange_instance_transfer  # gap: no tool yet (portfolio, write)
+POST /portfolio/order_groups/create  # gap: no tool yet (order-groups, write)
+POST /portfolio/subaccounts  # gap: no tool yet (portfolio, write)
+POST /portfolio/subaccounts/transfer  # gap: no tool yet (portfolio, write)
+POST /portfolio/target_balance_allocation  # gap: no tool yet (portfolio, write)
+POST /weather_point_markets  # gap: no tool yet (markets, write)
+PUT /communications/quotes/{}/accept  # deprecated: spec marks it deprecated and names the RFQ-scoped replacement
+PUT /communications/quotes/{}/confirm  # deprecated: spec marks it deprecated and names the RFQ-scoped replacement
+PUT /communications/rfq_batches/{}/accept  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+PUT /communications/rfq_batches/{}/quotes/{}/confirm  # excluded: spec x-excluded, hidden from the published docs until RFQ batches launch
+PUT /communications/rfqs/{}/quotes/{}/accept  # gap: no tool yet (communications, write)
+PUT /communications/rfqs/{}/quotes/{}/confirm  # gap: no tool yet (communications, write)
+PUT /fcm/subtraders/blocked_categories  # gap: no tool yet (fcm, write)
+PUT /fcm/subtraders/event_contract_daily_cap  # gap: no tool yet (fcm, write)
+PUT /portfolio/order_group_multipliers  # gap: no tool yet (order-groups, write)
+PUT /portfolio/order_groups/{}/limit  # gap: no tool yet (order-groups, write)
+PUT /portfolio/order_groups/{}/reset  # gap: no tool yet (order-groups, write)
+PUT /portfolio/order_groups/{}/trigger  # gap: no tool yet (order-groups, write)
+PUT /portfolio/positions/{}/exit_trigger  # excluded: spec x-excluded, hidden from the published docs until event-contract TP/SL launches
+PUT /portfolio/subaccounts/netting  # gap: no tool yet (portfolio, write)
