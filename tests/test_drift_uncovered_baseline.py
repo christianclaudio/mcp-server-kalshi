@@ -319,6 +319,22 @@ def test_bad_baseline_exits_2_before_the_scan(
     assert "failed before finishing" not in out
 
 
+@pytest.mark.parametrize("kind", ["not utf-8", "directory"])
+def test_unreadable_baseline_exits_2_before_the_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    baseline_file = tmp_path / "baseline.txt"
+    if kind == "directory":
+        baseline_file.mkdir()
+    else:
+        baseline_file.write_bytes(b"GET /x  # gap: caf\xe9\n")
+    code, out = _run(tmp_path, capsys, spec=_spec(), baseline=None)
+    assert code == 2
+    assert "[!] Invalid uncovered baseline: baseline.txt could not be read (" in out
+    assert "[!] Uncovered baseline is invalid; the drift scan did not run." in out
+    assert "Loading local spec" not in out
+
+
 def test_bad_baseline_is_ignored_without_the_flag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -12,6 +12,7 @@ mocks; the bodies follow the v3.40.0 response schemas.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -66,9 +67,16 @@ RESTING_TOTAL: dict[str, Any] = {
 
 PREFIX = "/trade-api/v2/portfolio"
 
+# The response bodies by URL path, and every request the client sent.
+Wire = tuple[dict[str, Any], list[httpx.Request]]
+
 
 @pytest.fixture
-def wire(make_client, rsa_key_file, monkeypatch):
+def wire(
+    make_client: Callable[..., tuple[KalshiAPIClient, list[httpx.Request]]],
+    rsa_key_file: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Wire:
     """Point the server at a signed client whose transport answers from a dict."""
     bodies: dict[str, Any] = {}
 
@@ -82,7 +90,7 @@ def wire(make_client, rsa_key_file, monkeypatch):
     return bodies, requests
 
 
-async def test_settlements_keep_deprecated_and_dollar_fields(wire) -> None:
+async def test_settlements_keep_deprecated_and_dollar_fields(wire: Wire) -> None:
     bodies, requests = wire
     bodies[f"{PREFIX}/settlements"] = {
         "settlements": [SCALAR_SETTLEMENT],
@@ -97,7 +105,7 @@ async def test_settlements_keep_deprecated_and_dollar_fields(wire) -> None:
     assert requests[-1].url.path == f"{PREFIX}/settlements"
 
 
-async def test_settlement_without_a_value_gets_none_invented(wire) -> None:
+async def test_settlement_without_a_value_gets_none_invented(wire: Wire) -> None:
     bodies, _requests = wire
     bodies[f"{PREFIX}/settlements"] = {"settlements": [NO_VALUE_SETTLEMENT]}
     out = handler_result(await server.handle_call_tool("get_settlements", {}))
@@ -108,14 +116,16 @@ async def test_settlement_without_a_value_gets_none_invented(wire) -> None:
     assert "cursor" not in out
 
 
-async def test_balance_keeps_deprecated_and_dollar_fields(wire) -> None:
+async def test_balance_keeps_deprecated_and_dollar_fields(wire: Wire) -> None:
     bodies, _requests = wire
     bodies[f"{PREFIX}/balance"] = BALANCE
     out = handler_result(await server.handle_call_tool("get_balance", {}))
     assert out == BALANCE
 
 
-async def test_resting_order_total_keeps_deprecated_and_dollar_fields(wire) -> None:
+async def test_resting_order_total_keeps_deprecated_and_dollar_fields(
+    wire: Wire,
+) -> None:
     bodies, _requests = wire
     bodies[f"{PREFIX}/summary/total_resting_order_value"] = RESTING_TOTAL
     out = handler_result(

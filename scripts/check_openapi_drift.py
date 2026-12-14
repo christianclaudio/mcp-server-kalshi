@@ -271,15 +271,21 @@ def load_uncovered_baseline(path: Path) -> list[tuple[str, str, str, str]] | Non
     """Load ``METHOD /path  # tag: reason`` lines as (method, path, tag, reason).
 
     Blank lines and lines that start with a hash are skipped. ``None`` means the
-    file is missing or a line is invalid; each problem is printed first.
+    file is missing, cannot be read as UTF-8 text, or has an invalid line; each
+    problem is printed first.
     """
-    if not path.exists():
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         print(f"[!] Invalid uncovered baseline: {path.name} not found.")
+        return None
+    except (OSError, UnicodeError) as exc:
+        print(f"[!] Invalid uncovered baseline: {path.name} could not be read ({exc}).")
         return None
 
     entries: list[tuple[str, str, str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
