@@ -112,7 +112,7 @@ def test_batch_requests_have_no_fixed_size_cap() -> None:
         assert all("maxItems" not in p for p in props.values())
 
 
-# ---- Page-size bounds and status enums from Kalshi OpenAPI v3.34.0 -------------------
+# ---- Page-size bounds and status enums from Kalshi OpenAPI v3.40.0 -------------------
 @pytest.mark.parametrize(
     ("model", "minimum", "maximum"),
     [

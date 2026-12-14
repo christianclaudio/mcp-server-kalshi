@@ -1,9 +1,29 @@
 #!/usr/bin/env python3
-"""Check that Kalshi client implementations cover API endpoints and audit parameter drift.
+"""Check Kalshi client routes against the OpenAPI spec and audit parameter drift.
 
-Parses the live Kalshi OpenAPI specification (or a local cache) and compares it
-against the AST of src/mcp_server_kalshi/kalshi_client/client.py. Flags route mismatches,
-uncovered endpoints, deprecated route usage, and deprecated parameter invocations.
+Parses the live Kalshi OpenAPI specification (or a local copy) and compares it
+against the AST of src/mcp_server_kalshi/kalshi_client/client.py.
+
+Errors: a client route the spec does not have (unless allowlisted), and a
+deprecated query parameter the client passes. Warning: a client call to a
+deprecated route. Every run also lists the spec endpoints the client does not
+call, for information only.
+
+Usage:
+    python scripts/check_openapi_drift.py [--spec-url URL] [--local-spec PATH]
+        [--fail-on-new-uncovered] [--uncovered-baseline PATH]
+
+With --fail-on-new-uncovered, a spec endpoint the client does not call and the
+baseline (scripts/drift_uncovered_baseline.txt) does not list is also an error.
+A baseline line is "METHOD /path/{}  # tag: reason" with the tag deprecated,
+excluded or gap; blank lines and lines starting with "#" are skipped. A line
+whose endpoint the client now calls, or the spec no longer has, only warns.
+
+Exit codes:
+    0 = no drift (uncovered endpoints are informational without the flag)
+    1 = drift: unknown client routes, deprecated parameters passed, or (with the
+        flag) new uncovered endpoints; also a spec that could not be fetched or parsed
+    2 = the spec URL was refused, or (with the flag) the baseline is invalid
 """
 
 from __future__ import annotations
@@ -29,7 +49,10 @@ from mcp_server_kalshi.ssrf import (
 REPO = Path(__file__).resolve().parent.parent
 CLIENT_PATH = REPO / "src" / "mcp_server_kalshi" / "kalshi_client" / "client.py"
 ALLOWLIST_PATH = REPO / "scripts" / "drift_allowlist.txt"
+UNCOVERED_BASELINE_PATH = REPO / "scripts" / "drift_uncovered_baseline.txt"
 DEFAULT_SPEC_URL = "https://docs.kalshi.com/openapi.yaml"
+BASELINE_TAGS = frozenset({"deprecated", "excluded", "gap"})
+HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 
 
 @dataclass
@@ -244,6 +267,48 @@ def load_allowlist(allowlist_file: Path) -> set[tuple[str, str]]:
     return allowed
 
 
+def load_uncovered_baseline(path: Path) -> list[tuple[str, str, str, str]] | None:
+    """Load ``METHOD /path  # tag: reason`` lines as (method, path, tag, reason).
+
+    Blank lines and lines that start with a hash are skipped. ``None`` means the
+    file is missing or a line is invalid; each problem is printed first.
+    """
+    if not path.exists():
+        print(f"[!] Invalid uncovered baseline: {path.name} not found.")
+        return None
+
+    entries: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        body, hash_sign, comment = line.partition("#")
+        parts = body.split()
+        tag, colon, reason = comment.partition(":")
+        tag = tag.strip()
+        reason = reason.strip()
+        problem = ""
+        if len(parts) != 2 or parts[0].upper() not in HTTP_METHODS:
+            problem = "must start with METHOD and a path"
+        elif not hash_sign or not colon:
+            problem = "needs a '# tag: reason' comment"
+        elif tag not in BASELINE_TAGS:
+            problem = f"has unknown tag '{tag}'"
+        elif not reason:
+            problem = "has an empty reason"
+        else:
+            key = (parts[0].upper(), normalize_path(parts[1]))
+            if key in seen:
+                problem = f"repeats {key[0]} {key[1]}"
+            seen.add(key)
+            entries.append((key[0], key[1], tag, reason))
+        if problem:
+            print(f"[!] Invalid uncovered baseline, line {lineno} {problem}: {raw}")
+            return None
+    return entries
+
+
 async def fetch_spec_text(spec_url: str) -> str:
     """Check the spec URL, then GET it from the checked address (no redirects).
 
@@ -271,11 +336,22 @@ def check_drift(
     local_spec: Path | None = None,
     allowlist_path: Path = ALLOWLIST_PATH,
     client_path: Path = CLIENT_PATH,
+    fail_on_new_uncovered: bool = False,
+    uncovered_baseline_path: Path = UNCOVERED_BASELINE_PATH,
 ) -> int:
     """Execute complete route parity and parameter deprecation audit."""
     print("======================================================================")
     print("🔍 ENTERPRISE OPENAPI & PARAMETER DRIFT MONITOR: KALSHI")
     print("======================================================================")
+
+    # 0. Read the baseline first, so a bad file fails before any fetch.
+    baseline: list[tuple[str, str, str, str]] = []
+    if fail_on_new_uncovered:
+        loaded = load_uncovered_baseline(uncovered_baseline_path)
+        if loaded is None:
+            print("[!] Uncovered baseline is invalid; the drift scan did not run.")
+            return 2
+        baseline = loaded
 
     # 1. Fetch or load OpenAPI spec
     try:
@@ -298,6 +374,9 @@ def check_drift(
         return 1
 
     spec_endpoints = parse_spec(raw)
+    info = raw.get("info")
+    version = info.get("version") if isinstance(info, dict) else None
+    print(f"[*] Spec version: {version or 'unknown'}")
     print(f"[*] Indexed {len(spec_endpoints)} specification endpoints.")
 
     # 2. Extract client AST calls
@@ -342,12 +421,19 @@ def check_drift(
                     f"at line {call.line_number}"
                 )
 
-    # 5. Report results
+    # 5. Spec endpoints with no client call, and the ones the baseline does not list
+    uncovered = set(spec_endpoints) - called_keys
+    baselined = {(method, path) for method, path, _tag, _reason in baseline}
+    new_uncovered = uncovered - baselined if fail_on_new_uncovered else set()
+    stale = baselined - uncovered
+
+    # 6. Report results
     print("\n----------------------------------------------------------------------")
     print(f"[*] Spec endpoints:     {len(spec_endpoints)}")
     print(f"[*] Client calls:       {len(client_calls)}")
     print(f"[*] Unique endpoints:   {len(called_keys)}")
     print(f"[*] Allowlisted calls:  {len(allowlist)}")
+    print(f"[*] Uncovered:          {len(uncovered)}")
     print("----------------------------------------------------------------------")
 
     if warnings:
@@ -355,21 +441,47 @@ def check_drift(
         for w in warnings:
             print(f"   [!] {w}")
 
+    if uncovered:
+        print(
+            f"\n📋 {len(uncovered)} endpoint(s) in SPEC but not in client (uncovered):"
+        )
+        for method, path in sorted(uncovered):
+            print(f"   {method} {path}")
+
+    if fail_on_new_uncovered:
+        for method, path in sorted(stale):
+            print(
+                "⚠️  Baseline entry is now covered or no longer in the spec: "
+                f"{method} {path}"
+            )
+
     if errors:
         print(f"\n❌ {len(errors)} Drift / Deprecation Error(s) detected:")
         for e in errors:
             print(f"   [x] {e}")
+
+    if new_uncovered:
+        print(
+            f"\n📋 {len(new_uncovered)} new uncovered endpoint(s) (not in the baseline):"
+        )
+        for method, path in sorted(new_uncovered):
+            print(f"   {method} {path}")
+        print(f"\n❌ New uncovered endpoints: {len(new_uncovered)}")
+
+    if errors or new_uncovered:
         print("\n[!] OpenAPI drift check FAILED.")
         return 1
 
     print("\n[✓] All client calls match live OpenAPI routes.")
     print("[✓] Zero deprecated parameters passed in client requests.")
+    if fail_on_new_uncovered:
+        print("[✓] No new uncovered endpoints (every one is in the baseline).")
     print("[✓] OpenAPI route parity & parameter verification PASSED.")
     print("======================================================================\n")
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check Kalshi API OpenAPI drift and parameter deprecations."
     )
@@ -381,8 +493,25 @@ def main() -> int:
     parser.add_argument(
         "--local-spec", type=Path, default=None, help="Path to local OpenAPI YAML/JSON."
     )
-    args = parser.parse_args()
-    return check_drift(spec_url=args.spec_url, local_spec=args.local_spec)
+    parser.add_argument(
+        "--fail-on-new-uncovered",
+        action="store_true",
+        help="Exit 1 when the spec has an endpoint the client does not call and the "
+        "baseline does not list.",
+    )
+    parser.add_argument(
+        "--uncovered-baseline",
+        type=Path,
+        default=UNCOVERED_BASELINE_PATH,
+        help="Baseline of known uncovered endpoints (METHOD /path  # tag: reason).",
+    )
+    args = parser.parse_args(argv)
+    return check_drift(
+        spec_url=args.spec_url,
+        local_spec=args.local_spec,
+        fail_on_new_uncovered=args.fail_on_new_uncovered,
+        uncovered_baseline_path=args.uncovered_baseline,
+    )
 
 
 if __name__ == "__main__":

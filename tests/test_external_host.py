@@ -3,7 +3,7 @@
 Kalshi changelog, May 7, 2026 (https://docs.kalshi.com/changelog, accessed 2026-10-21):
 "Added the dedicated external Trade API hosts to the docs and examples: Production REST:
 https://external-api.kalshi.com/trade-api/v2 ... Existing shared hosts remain supported
-for compatibility. Request signing is unchanged." The OpenAPI spec v3.34.0 lists it as the
+for compatibility. Request signing is unchanged." The OpenAPI spec v3.40.0 lists it as the
 first production server. The default stays on the shared host; offline only (no network).
 """
 

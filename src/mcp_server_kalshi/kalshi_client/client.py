@@ -77,7 +77,7 @@ def build_create_order_payload(
         payload["reduce_only"] = True
     if expiration_ts:
         payload["expiration_time"] = expiration_ts
-    # Optional CreateOrderV2Request fields (Kalshi OpenAPI v3.34.0); sent only when set.
+    # Optional CreateOrderV2Request fields (Kalshi OpenAPI v3.40.0); sent only when set.
     if order_group_id:
         payload["order_group_id"] = order_group_id
     if cancel_order_on_pause is not None:
@@ -152,7 +152,7 @@ def build_decrease_order_payload(
                 str(reduce_to) if reduce_to != int(reduce_to) else str(int(reduce_to))
             )
         }
-    # Optional DecreaseOrderV2Request routing fields (Kalshi OpenAPI v3.34.0).
+    # Optional DecreaseOrderV2Request routing fields (Kalshi OpenAPI v3.40.0).
     if exchange_index is not None:
         payload["exchange_index"] = exchange_index
     if market_ticker:
@@ -376,7 +376,12 @@ class KalshiAPIClient(BaseAPIClient):
 
     # ---- Total Resting Order Value (FCM only) & Order Groups (auth) -------------
     async def get_total_resting_order_value(self) -> Any:
-        """Get the total value, in cents, of resting orders. FCM members only."""
+        """Get the total value of resting orders. FCM members only.
+
+        The response carries ``total_resting_order_value_dollars`` (a dollar string)
+        and ``resting_order_value_breakdown``. Kalshi's OpenAPI spec (v3.40.0) marks
+        the integer ``total_resting_order_value`` deprecated.
+        """
         self._require_auth()
         return await self.get("/portfolio/summary/total_resting_order_value")
 

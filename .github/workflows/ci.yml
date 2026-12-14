@@ -317,7 +317,7 @@ jobs:
         id: drift
         run: |
           set +e
-          uv run python scripts/check_openapi_drift.py 2>&1 | tee drift_results.txt
+          uv run python scripts/check_openapi_drift.py --fail-on-new-uncovered 2>&1 | tee drift_results.txt
           rc=${PIPESTATUS[0]}
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           echo "check_openapi_drift.py exited $rc"
@@ -332,16 +332,36 @@ jobs:
             const rc = process.env.DRIFT_RC;
             const out = fs.existsSync('drift_results.txt') ? fs.readFileSync('drift_results.txt', 'utf8') : '';
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            // check_openapi_drift.py prints this line only right before it returns 1
-            // for a real drift. Exit 1 without it (spec fetch failure, uncaught
-            // exception) or any other code is a failed run, not a drift result.
-            const drift = rc === '1' && out.includes('[!] OpenAPI drift check FAILED.');
-            const title = drift
-              ? 'Kalshi OpenAPI drift: client routes or parameters no longer match the spec'
-              : `Kalshi drift monitor failed (exit ${rc})`;
-            const lead = drift
-              ? 'The scheduled drift monitor found client calls in `KalshiAPIClient` that are missing from, or deprecated in, `https://docs.kalshi.com/openapi.yaml`. Update the client routes or `scripts/drift_allowlist.txt`.'
-              : 'The scheduled drift monitor did not produce a drift result: `scripts/check_openapi_drift.py` failed before finishing (for example, the spec could not be fetched). Re-run the workflow before treating this as drift.';
+            // check_openapi_drift.py prints the FAILED line only right before it returns 1
+            // for a finished scan. Exit 1 without it (spec fetch failure, uncaught
+            // exception) or any other code is a failed run, not a drift result. Inside a
+            // finished scan, each kind of failure has its own marker line, and a scan can
+            // report both kinds.
+            const finished = rc === '1' && out.includes('[!] OpenAPI drift check FAILED.');
+            const newUncovered = finished && out.includes('❌ New uncovered endpoints');
+            const clientDrift = finished && (out.includes('Drift / Deprecation Error(s) detected') || !newUncovered);
+            // Exit 2 is also a refused spec URL; only this line names the baseline.
+            const badBaseline = rc === '2' && out.includes('Uncovered baseline is invalid');
+            const driftLead = 'The scheduled drift monitor found client calls in `KalshiAPIClient` that are missing from, or deprecated in, `https://docs.kalshi.com/openapi.yaml`. Update the client routes or `scripts/drift_allowlist.txt`.';
+            const uncoveredLead = 'The scheduled drift monitor found endpoints in `https://docs.kalshi.com/openapi.yaml` that the client does not call and `scripts/drift_uncovered_baseline.txt` does not list. Add a tool, or add a tagged baseline line (`deprecated`, `excluded` or `gap`) that says why there is none.';
+            let title;
+            let lead;
+            if (clientDrift && newUncovered) {
+              title = 'Kalshi OpenAPI drift: client routes or parameters no longer match the spec, and new spec endpoints have no tool';
+              lead = `${driftLead} ${uncoveredLead}`;
+            } else if (clientDrift) {
+              title = 'Kalshi OpenAPI drift: client routes or parameters no longer match the spec';
+              lead = driftLead;
+            } else if (newUncovered) {
+              title = 'Kalshi OpenAPI drift: new spec endpoints without a tool';
+              lead = uncoveredLead;
+            } else if (badBaseline) {
+              title = 'Kalshi drift monitor: uncovered baseline is invalid (exit 2)';
+              lead = 'The scheduled drift monitor could not read `scripts/drift_uncovered_baseline.txt`, so it did not scan the spec. Fix the baseline line named in the output below, then re-run the workflow.';
+            } else {
+              title = `Kalshi drift monitor failed (exit ${rc})`;
+              lead = 'The scheduled drift monitor did not produce a drift result: `scripts/check_openapi_drift.py` failed before finishing (for example, the spec could not be fetched). Re-run the workflow before treating this as drift.';
+            }
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
