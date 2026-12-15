@@ -69,7 +69,7 @@ Allowlists filter tool names only. Wire names are unchanged, and prompts and res
 
 `markets` and `portfolio` share 4 tools (`get_environment`, `get_exchange_status`, `get_market`, `get_historical_cutoff`), so 73 tools appear on a job profile. The other **30 stay on `full` only**: the 7 order writes (`create_order`, `amend_order`, `decrease_order`, `cancel_order`, `batch_create_orders`, `batch_cancel_orders`, `cancel_order_group`); FCM-member tools (`list_fcm_subtraders`, the 5 `get_fcm_*` tools, `get_total_resting_order_value`); RFQ, quote, block-trade, and communications reads; `list_api_keys`; and `list_concerts`, `search_concerts`, `get_concert_cancellation_availability`, `get_weather_point_availability`.
 
-`get_event_forecast_percentile_history` is the only `markets` tool that needs a Kalshi API key (`KALSHI_API_KEY` plus a private key). Without one, the server refuses the call locally, on every profile, and does not send a request. The other 43 `markets` tools work with no key.
+`get_event_forecast_percentile_history` is the only `markets` tool that needs a Kalshi API key (`KALSHI_API_KEY` plus a private key). Without one, the server refuses the call locally, on every profile, and does not send a request. The other 44 `markets` tools work with no key.
 
 ## ⚙️ Configuration
 
