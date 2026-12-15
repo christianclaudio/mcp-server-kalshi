@@ -163,7 +163,18 @@ async def test_get_milestones_new_filters(wire):
 
 async def test_list_multivariate_collections_associated_event(wire):
     await _call("list_multivariate_collections", {"associated_event_ticker": "EV-1"})
-    assert _q(wire[-1]) == {"limit": "20", "associated_event_ticker": "EV-1"}
+    assert _q(wire[-1]) == {"associated_event_ticker": "EV-1"}
+
+
+async def test_list_multivariate_collections_omitted_limit_sends_none(wire):
+    # OpenAPI 3.40.0: if limit is omitted, all matching collections are returned.
+    await _call("list_multivariate_collections", {})
+    assert "limit" not in _q(wire[-1])
+
+
+async def test_list_multivariate_collections_explicit_limit_is_sent(wire):
+    await _call("list_multivariate_collections", {"limit": 5})
+    assert _q(wire[-1]) == {"limit": "5"}
 
 
 async def test_get_event_live_data_range(wire):
