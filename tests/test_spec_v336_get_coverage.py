@@ -37,6 +37,13 @@ CLIENT = (
 # Reads that are not themselves a Trade API GET.
 NON_GET_READS = frozenset({"get_environment", "get_market_rules", "fetch_rules_pdf"})
 
+# Read-only GET tools for endpoints added after the pinned 3.36.0 spec.
+POST_336_GET_TOOLS: dict[str, str] = {
+    "/dlp_programs": "get_dlp_programs",
+    "/portfolio/order_group_multipliers": "get_order_group_multipliers",
+    "/communications/quotes/stats": "get_quote_stats",
+}
+
 # Spec GETs that carry `deprecated: true` and have no tool on purpose: Kalshi OpenAPI
 # v3.39.0 (https://docs.kalshi.com/openapi.yaml) marks GET /communications/quotes/{quote_id}
 # deprecated in favor of GET /communications/rfqs/{rfq_id}/quotes/{quote_id}, and the
@@ -719,7 +726,9 @@ def test_pinned_spec_get_paths_each_have_a_read_only_tool() -> None:
         for name, tool in tools.items()
         if tool.annotations is not None and tool.annotations.read_only_hint is True
     }
-    assert read_only - NON_GET_READS == set(GET_TOOLS.values())
+    assert read_only - NON_GET_READS == set(GET_TOOLS.values()) | set(
+        POST_336_GET_TOOLS.values()
+    )
 
     called = {
         call.normalized_path
@@ -762,3 +771,29 @@ def test_new_get_parameters_match_the_pinned_spec() -> None:
         tool = tools[name]
         schema = getattr(tool, "input_schema", None) or tool.inputSchema
         assert DEPRECATED_SPEC_QUERY_PARAMS.isdisjoint(schema["properties"]), name
+
+
+def test_post_336_get_tools_are_exactly_the_three_new_reads() -> None:
+    """Reads added after 3.36.0 are these three GET tools, and not in NON_GET_READS."""
+    assert POST_336_GET_TOOLS == {
+        "/dlp_programs": "get_dlp_programs",
+        "/portfolio/order_group_multipliers": "get_order_group_multipliers",
+        "/communications/quotes/stats": "get_quote_stats",
+    }
+    root = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
+    assert root["info"]["version"] == "3.36.0"
+    fixture_paths = set(root["paths"])
+    assert fixture_paths.isdisjoint(POST_336_GET_TOOLS)
+    assert set(POST_336_GET_TOOLS.values()).isdisjoint(NON_GET_READS)
+
+    tools = {tool.name: tool for tool in server.ToolRegistry.get_tools()}
+    called = {
+        call.normalized_path
+        for call in extract_client_calls(CLIENT)
+        if call.method == "GET"
+    }
+    for path, name in POST_336_GET_TOOLS.items():
+        tool = tools[name]
+        assert tool.annotations is not None
+        assert tool.annotations.read_only_hint is True, name
+        assert normalize_path(path) in called, path

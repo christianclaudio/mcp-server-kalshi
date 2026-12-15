@@ -60,6 +60,7 @@ from mcp_server_kalshi.kalshi_client.schemas import (
     GetCommunicationsIdRequest,
     GetConcertCancellationAvailabilityRequest,
     GetCreditHistoryRequest,
+    GetDlpProgramsRequest,
     GetEventCandlesticksRequest,
     GetEventContractExitTriggersRequest,
     GetEventFeeChangesRequest,
@@ -95,11 +96,13 @@ from mcp_server_kalshi.kalshi_client.schemas import (
     GetMilestoneRequest,
     GetMilestonesRequest,
     GetMultivariateCollectionRequest,
+    GetOrderGroupMultipliersRequest,
     GetOrderGroupRequest,
     GetOrderQueuePositionRequest,
     GetOrderQueuePositionsRequest,
     GetOrderRequest,
     GetPositionsRequest,
+    GetQuoteStatsRequest,
     GetRFQBatchBestQuotesRequest,
     GetRFQBatchQuotesRequest,
     GetRFQBatchRequest,
@@ -709,7 +712,7 @@ def create_server(
     """Build a gateway with the catalog, profile, and optional discovery transforms.
 
     Defaults match the process settings. ``full`` with both discovery flags off
-    is today's 100-tool catalog.
+    is today's 103-tool catalog.
     """
     token = read_auth_token()
     root = KalshiFastMCP(
@@ -1612,6 +1615,25 @@ async def handle_list_order_groups(request: dict[str, Any]) -> Any:
 
 
 @ToolRegistry.register_tool(
+    name="get_order_group_multipliers",
+    description=(
+        "Get the order group multipliers the authenticated user has set "
+        "(GET /portfolio/order_group_multipliers). Markets left at the default "
+        "of 1 are not listed, and a recent update can take a moment to appear."
+    ),
+    input_schema=GetOrderGroupMultipliersRequest,
+    read_only=True,
+    destructive=False,
+    idempotent=True,
+    open_world=False,
+)
+async def handle_get_order_group_multipliers(request: dict[str, Any]) -> Any:
+    return await kalshi_client.get_order_group_multipliers(
+        _params(request, GetOrderGroupMultipliersRequest)
+    )
+
+
+@ToolRegistry.register_tool(
     name="cancel_order_group",
     description=(
         "Delete an order group and cancel all orders in it (authenticated). SAFETY: returns a preview "
@@ -2426,6 +2448,25 @@ async def handle_list_quotes(request: dict[str, Any]) -> Any:
 
 
 @ToolRegistry.register_tool(
+    name="get_quote_stats",
+    description=(
+        "Get how many of your latest 10,000 accepted quotes you confirmed, and "
+        "how many count toward the quote timeout "
+        "(GET /communications/quotes/stats). Counts are split into single RFQs "
+        "and RFQ batches."
+    ),
+    input_schema=GetQuoteStatsRequest,
+    read_only=True,
+    destructive=False,
+    idempotent=True,
+    open_world=False,
+)
+async def handle_get_quote_stats(request: dict[str, Any]) -> Any:
+    GetQuoteStatsRequest(**request)
+    return await kalshi_client.get_quote_stats()
+
+
+@ToolRegistry.register_tool(
     name="list_api_keys",
     description=(
         "List API keys for the authenticated user (GET /api_keys). "
@@ -2723,6 +2764,25 @@ async def handle_list_incentive_programs(request: dict[str, Any]) -> Any:
 async def handle_get_incentive_schedules(request: dict[str, Any]) -> Any:
     GetIncentiveSchedulesRequest(**request)
     return await kalshi_client.get_incentive_schedules()
+
+
+@ToolRegistry.register_tool(
+    name="get_dlp_programs",
+    description=(
+        "List the public Designated Liquidity Provider programs "
+        "(GET /dlp_programs): programs taking bids, and programs whose DLPs "
+        "are selected and whose incentive period has not ended. It carries no "
+        "rates, makers or quoting requirements."
+    ),
+    input_schema=GetDlpProgramsRequest,
+    read_only=True,
+    destructive=False,
+    idempotent=True,
+    open_world=False,
+)
+async def handle_get_dlp_programs(request: dict[str, Any]) -> Any:
+    GetDlpProgramsRequest(**request)
+    return await kalshi_client.get_dlp_programs()
 
 
 @ToolRegistry.register_tool(
@@ -3131,7 +3191,7 @@ def main() -> None:
 
 
 # Settings are read at import. The default (full, discovery off) adds nothing,
-# so the served catalog stays the 100 tools registered above.
+# so the served catalog stays the 103 tools registered above.
 _apply_discovery(
     mcp,
     profile=settings.KALSHI_MCP_PROFILE,

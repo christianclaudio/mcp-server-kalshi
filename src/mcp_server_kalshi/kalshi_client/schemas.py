@@ -1583,6 +1583,20 @@ class GetIncentiveSchedulesRequest(EmptyRequest):
     """GET /incentive_schedules."""
 
 
+class GetDlpProgramsRequest(EmptyRequest):
+    """GET /dlp_programs."""
+
+
+class GetQuoteStatsRequest(EmptyRequest):
+    """GET /communications/quotes/stats."""
+
+
+class GetOrderGroupMultipliersRequest(MCPSchemaBaseModel):
+    """GET /portfolio/order_group_multipliers."""
+
+    subaccount: int | None = Field(default=None, ge=0, description=_SUBACCOUNT_ALL)
+
+
 class GetFCMFillsRequest(MCPSchemaBaseModel):
     """GET /fcm/fills. FCM members only. The spec has no limit parameter."""
 

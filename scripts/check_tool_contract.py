@@ -580,6 +580,24 @@ EXPECTED_ANNOTATIONS: dict[str, dict[str, Any]] = {
         "idempotent": True,
         "openWorld": False,
     },
+    "get_dlp_programs": {
+        "readOnly": True,
+        "destructive": False,
+        "idempotent": True,
+        "openWorld": False,
+    },
+    "get_order_group_multipliers": {
+        "readOnly": True,
+        "destructive": False,
+        "idempotent": True,
+        "openWorld": False,
+    },
+    "get_quote_stats": {
+        "readOnly": True,
+        "destructive": False,
+        "idempotent": True,
+        "openWorld": False,
+    },
     "get_fcm_fills": {
         "readOnly": True,
         "destructive": False,

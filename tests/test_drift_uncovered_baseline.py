@@ -87,11 +87,11 @@ def _run(
 def test_committed_baseline_is_valid() -> None:
     entries = drift.load_uncovered_baseline(BASELINE)
     assert entries is not None
-    assert len(entries) == 52
+    assert len(entries) == 49
     tags = [tag for _method, _path, tag, _reason in entries]
     assert tags.count("deprecated") == 4
     assert tags.count("excluded") == 12
-    assert tags.count("gap") == 36
+    assert tags.count("gap") == 33
     assert all(reason for _m, _p, _t, reason in entries)
 
 
