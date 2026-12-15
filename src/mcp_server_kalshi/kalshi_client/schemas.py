@@ -691,7 +691,7 @@ class ListMultivariateCollectionsRequest(MCPSchemaBaseModel):
         default=None, description="Only collections associated with this event ticker."
     )
     limit: int | None = Field(
-        default=20, ge=1, le=200, description="Page limit (1-200)."
+        default=None, ge=1, le=200, description="Page limit (1-200)."
     )
     cursor: str | None = Field(default=None, description="Pagination cursor.")
 
