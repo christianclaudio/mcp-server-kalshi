@@ -27,7 +27,7 @@ READ_ONLY_ANNOTATIONS = ToolAnnotations(
     open_world_hint=False,
 )
 
-# Job profile ``markets`` (44 tools), in catalog order.
+# Job profile ``markets`` (45 tools), in catalog order.
 # Research markets. No account data and no orders.
 MARKETS_TOOLS: frozenset[str] = frozenset(
     {
@@ -75,10 +75,11 @@ MARKETS_TOOLS: frozenset[str] = frozenset(
         "get_structured_target",
         "list_incentive_programs",
         "get_incentive_schedules",
+        "get_dlp_programs",
     }
 )
 
-# Job profile ``portfolio`` (31 tools), in catalog order.
+# Job profile ``portfolio`` (32 tools), in catalog order.
 # Review the account. No order writes.
 PORTFOLIO_TOOLS: frozenset[str] = frozenset(
     {
@@ -92,6 +93,7 @@ PORTFOLIO_TOOLS: frozenset[str] = frozenset(
         "list_orders",
         "get_order",
         "list_order_groups",
+        "get_order_group_multipliers",
         "get_historical_cutoff",
         "get_historical_fills",
         "list_historical_orders",
@@ -139,6 +141,7 @@ FULL_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_rfq",
         "get_rfq_quote",
         "list_quotes",
+        "get_quote_stats",
         "list_api_keys",
         "get_weather_point_availability",
         "get_concert_cancellation_availability",

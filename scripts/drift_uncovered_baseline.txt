@@ -18,12 +18,9 @@ DELETE /communications/rfqs/{}/quotes/{}  # gap: no tool yet (communications, wr
 DELETE /fcm/subtraders/event_contract_daily_cap  # gap: no tool yet (fcm, write)
 DELETE /portfolio/events/orders  # gap: no tool yet (orders, write)
 DELETE /portfolio/positions/{}/exit_trigger  # excluded: spec x-excluded, hidden from the published docs until event-contract TP/SL launches
-GET /communications/quotes/stats  # gap: no tool yet (communications, read)
 GET /communications/quotes/{}  # deprecated: spec marks it deprecated and names the RFQ-scoped replacement
-GET /dlp_programs  # gap: no tool yet (incentive-programs, read)
 GET /flight_disruption_markets/availability  # excluded: spec x-excluded, hidden from the published docs until flight disruption markets launch
 GET /flight_disruption_markets/flights  # excluded: spec x-excluded, hidden from the published docs until flight disruption markets launch
-GET /portfolio/order_group_multipliers  # gap: no tool yet (order-groups, read)
 POST /account/api_usage_level/upgrade  # gap: no tool yet (account, write)
 POST /api_keys  # gap: no tool yet (api-keys, write)
 POST /api_keys/generate  # gap: no tool yet (api-keys, write)

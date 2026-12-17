@@ -64,7 +64,7 @@ KALSHI_ENV=prod KALSHI_READONLY=1 FASTMCP_CHECK_FOR_UPDATES=off uv run pytest te
 ## 🛡️ Verification Scripts
 
 ```bash
-# Verify all 100 MCP tool contracts and MCP 2.0 annotations
+# Verify all 103 MCP tool contracts and MCP 2.0 annotations
 uv run python scripts/check_tool_contract.py
 
 # Verify parity against live Kalshi OpenAPI documentation

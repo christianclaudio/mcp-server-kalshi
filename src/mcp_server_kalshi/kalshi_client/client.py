@@ -390,6 +390,13 @@ class KalshiAPIClient(BaseAPIClient):
         self._require_auth()
         return await self.get("/portfolio/order_groups", params=params)
 
+    async def get_order_group_multipliers(
+        self, params: dict[str, Any] | None = None
+    ) -> Any:
+        """GET /portfolio/order_group_multipliers."""
+        self._require_auth()
+        return await self.get("/portfolio/order_group_multipliers", params=params)
+
     async def cancel_order_group(
         self, order_group_id: str, params: dict[str, Any] | None = None
     ) -> Any:
@@ -660,6 +667,11 @@ class KalshiAPIClient(BaseAPIClient):
         self._require_auth()
         return await self.get("/communications/quotes", params=params)
 
+    async def get_quote_stats(self) -> Any:
+        """GET /communications/quotes/stats."""
+        self._require_auth()
+        return await self.get("/communications/quotes/stats")
+
     async def list_api_keys(self, params: dict[str, Any] | None = None) -> Any:
         """GET /api_keys."""
         self._require_auth()
@@ -746,6 +758,10 @@ class KalshiAPIClient(BaseAPIClient):
     async def get_incentive_schedules(self) -> Any:
         """GET /incentive_schedules."""
         return await self.get("/incentive_schedules")
+
+    async def get_dlp_programs(self) -> Any:
+        """GET /dlp_programs. Public listing."""
+        return await self.get("/dlp_programs")
 
     async def get_fcm_fills(self, params: dict[str, Any] | None = None) -> Any:
         """GET /fcm/fills. FCM members only."""

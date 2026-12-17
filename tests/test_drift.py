@@ -357,6 +357,15 @@ paths:
   /incentive_schedules:
     get:
       parameters: []
+  /dlp_programs:
+    get:
+      parameters: []
+  /portfolio/order_group_multipliers:
+    get:
+      parameters: []
+  /communications/quotes/stats:
+    get:
+      parameters: []
   /fcm/fills:
     get:
       parameters: []
