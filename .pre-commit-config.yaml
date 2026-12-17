@@ -1,7 +1,7 @@
 # Local dev hooks mirroring CI. Install once with: pre-commit install
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.6
+    rev: v0.17.7
     hooks:
       - id: ruff
         args: [--fix]
